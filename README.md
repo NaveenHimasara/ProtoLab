@@ -11,4 +11,6 @@ Shop website for ProtoLab. Plain HTML, CSS and JavaScript with no build step: op
 
 Prices use at most three leading digits (1,950 but not 1,955), because each price tag also shows the price as resistor colour bands.
 
-Set `preview: false` in `SHOP` when the prices are real. With no WhatsApp number, checkout copies the order message instead of opening WhatsApp.
+The test site is served by GitHub Pages from the `develop` branch.
+
+When the shop opens, set `preview: false` in `SHOP` and remove the `robots` line in `index.html`. With no WhatsApp number, checkout copies the order message instead of opening WhatsApp.

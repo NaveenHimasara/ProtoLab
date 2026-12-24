@@ -211,7 +211,7 @@ document.addEventListener("click", async e => {
 /* ---------- contact, preview notice ---------- */
 $("contact").innerHTML = [["WhatsApp", SHOP.whatsapp && "+" + SHOP.whatsapp.replace(/\D/g, "")], ["Phone", SHOP.phone], ["Email", SHOP.email], ["Address", SHOP.address], ["Open", SHOP.hours]]
   .filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
-if (SHOP.preview) $("preview").textContent = "Preview: prices and product drawings are samples";
+if (SHOP.preview) { $("preview").textContent = "Test site. Prices are samples and orders are not open yet."; $("preview").hidden = false; }
 
 drawBudget(); drawGrid(); save();
 })();
