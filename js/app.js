@@ -1,80 +1,18 @@
 (() => {
 const $ = id => document.getElementById(id);
-const COLORS = ["#1c1c1e","#7a4420","#d42a2a","#f07c1b","#f5cf1d","#2f9b4b","#2563c9","#8a45b5","#8b9299","#fafafa"];
-const NAMES = ["black","brown","red","orange","yellow","green","blue","violet","grey","white"];
 const byId = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
 const rs = n => "Rs " + n.toLocaleString("en-US");
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const pic = p => p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : ART(p.id);
+const pic = p => `<img src="${esc(p.photo || `img/${p.id}.webp`)}" alt="" width="800" height="640" loading="lazy">`;
 const X = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M17 3L3 17"/></svg>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/* ---------- price as resistor bands ---------- */
-function digits(n) {
-  let s = String(n), keep = s.replace(/0+$/, "");
-  if (keep.length < 2) keep = s.slice(0, 2);
-  return [...keep].map(Number).concat(s.length - keep.length);
-}
-function tag(n) {
-  const d = digits(n);
-  return `<svg class="tag" viewBox="0 0 84 18" aria-hidden="true"><path d="M0 9h84" stroke="#8b989f" stroke-width="2"/><rect x="9" width="66" height="18" rx="7" fill="#ecd3a8"/>` +
-    d.map((c, i) => `<rect x="${17 + i * 10}" width="6" height="18" fill="${COLORS[c]}"/>`).join("") +
-    `<rect x="64" width="5" height="18" fill="#c9a24b"/></svg>`;
-}
-const price = n => `<div>${tag(n)}<span class="price">${rs(n)}</span></div>`;
-
-/* ---------- budget resistor ---------- */
-const b = [4, 7, 2];
-const LIM = [[1, 9], [0, 9], [1, 3]];
-const POS = [7, 30, 43.5, 57], LABEL = ["First digit", "Second digit", "Number of zeros"];
-const total = pr => Object.entries(pr.parts).reduce((s, [id, q]) => s + byId[id].price * q, 0);
-const sorted = PROJECTS.map(p => ({...p, total: total(p)})).sort((x, y) => x.total - y.total);
-
-$("bands").innerHTML = LABEL.map((l, i) => {
-  const mid = POS[i] + 3.75, ch = d => `<svg viewBox="0 0 20 20"><path d="${d}"/></svg>`;
-  return `<button class="step up" type="button" tabindex="-1" aria-hidden="true" data-i="${i}" data-d="1" style="left:${mid}%">${ch("M4 13l6-6 6 6")}</button>
-  <div class="band ${i ? "" : "cap"}" style="left:${POS[i]}%" role="spinbutton" tabindex="0" aria-label="${l}" aria-valuemin="${LIM[i][0]}" aria-valuemax="${LIM[i][1]}" data-i="${i}"><div class="paint" style="animation-delay:${.15 + i * .12}s"></div></div>
-  <button class="step dn" type="button" tabindex="-1" aria-hidden="true" data-i="${i}" data-d="-1" style="left:${mid}%">${ch("M4 7l6 6 6-6")}</button>`;
-}).join("") + `<div class="band cap" style="left:86%;width:5.5%"><div class="paint" style="background:#c9a24b;animation-delay:.5s"></div></div>`;
-const bandEls = [...document.querySelectorAll(".band[tabindex]")];
-
-function turn(i, d) {
-  const [lo, hi] = LIM[i];
-  b[i] = b[i] + d > hi ? lo : b[i] + d < lo ? hi : b[i] + d;
-  drawBudget();
-}
-function drawBudget() {
-  const v = (b[0] * 10 + b[1]) * 10 ** b[2];
-  bandEls.forEach((el, i) => {
-    el.firstChild.style.backgroundColor = COLORS[b[i]];
-    el.setAttribute("aria-valuenow", b[i]);
-    el.setAttribute("aria-valuetext", `${b[i]}, ${NAMES[b[i]]}`);
-    el.title = `${LABEL[i]}: ${b[i]} (${NAMES[b[i]]})`;
-  });
-  const n = sorted.filter(p => p.total <= v).length;
-  $("fits").textContent = n ? `${rs(v)} covers ${n === sorted.length ? "all " + n + " projects" : plural(n, "project")}` : `${rs(v)} buys parts, but not a full project yet`;
-  $("builds").innerHTML = sorted.map(p => `<button type="button" class="build ${p.total <= v ? "" : "no"}" data-go="${p.id}"><strong>${p.name}</strong><span>${p.total <= v ? rs(p.total) : rs(p.total - v) + " more"}</span></button>`).join("");
-}
-$("bands").addEventListener("click", e => {
-  const el = e.target.closest("[data-i]");
-  if (el) turn(+el.dataset.i, +(el.dataset.d || 1));
-});
-$("bands").addEventListener("keydown", e => {
-  const d = {ArrowUp: 1, ArrowRight: 1, Enter: 1, " ": 1, ArrowDown: -1, ArrowLeft: -1}[e.key];
-  const el = e.target.closest(".band");
-  if (d && el) { e.preventDefault(); turn(+el.dataset.i, d); }
-});
-$("builds").addEventListener("click", e => {
-  const el = e.target.closest("[data-go]"); if (!el) return;
-  const row = $("p-" + el.dataset.go);
-  row.scrollIntoView({block: "center"});
-  row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
-});
+const price = n => `<span class="price">${rs(n)}</span>`;
 
 /* ---------- shop grid ---------- */
 let cat = "";
-$("key").innerHTML = COLORS.map((c, i) => `<li title="${NAMES[i]}"><i style="background:${c}"></i>${i}</li>`).join("");
-$("cats").innerHTML = [["", "Everything"], ...CATEGORIES].map(([k, n]) => `<button type="button" data-cat="${k}" aria-pressed="${!k}">${n}</button>`).join("");
+const FACE = {boards: "esp32", sensors: "hcsr04", motion: "tt", power: "buck", modules: "oled", bench: "meter"};
+$("cats").innerHTML = CATEGORIES.map(([k, n]) => `<button type="button" data-cat="${k}" aria-pressed="false">${pic(byId[FACE[k]])}${n}</button>`).join("");
 
 const norm = s => s.toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim();
 const hay = p => norm(p.name + " " + p.tags + " " + p.spec);
@@ -85,34 +23,64 @@ function score(p, text) {
   if (h.includes(" " + words.join(""))) return 2;
   return words.filter(w => h.includes(" " + w)).length / words.length;
 }
+const find = q => PRODUCTS.filter(p => score(p, q) >= 1);
+let query = "";
 function drawGrid() {
-  const q = $("q").value.trim(), sort = $("sort").value;
-  let list = PRODUCTS.filter(p => (!cat || p.cat === cat) && (!q || score(p, q) >= 1));
-  if (sort) list = list.sort((x, y) => sort === "lo" ? x.price - y.price : y.price - x.price);
+  const sort = $("sort").value;
+  let list = (query ? find(query) : PRODUCTS).filter(p => !cat || p.cat === cat);
+  if (sort) list = [...list].sort((x, y) => sort === "lo" ? x.price - y.price : y.price - x.price);
+  $("hs").textContent = query ? `Results for “${query}”` : cat ? CATEGORIES.find(c => c[0] === cat)[1] : "All parts";
   $("count").textContent = plural(list.length, "part") + " shown";
   $("grid").innerHTML = list.map(p => `<article class="card">
     <button class="pic" type="button" data-open="${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</button>
     <h3><button type="button" data-open="${p.id}">${p.name}</button></h3><p>${p.spec}</p>
     <div class="buy">${price(p.price)}<button class="add" type="button" data-add="${p.id}" aria-label="Add ${p.name} to cart">Add</button></div></article>`).join("")
-    || `<div class="empty"><h3>Nothing here matches “${esc(q)}”</h3><p>Ask for it anyway and we will tell you if we can get it.</p><button class="btn" type="button" data-ask="${esc(q)}">Add it to my order as a request</button></div>`;
+    || `<div class="empty"><h3>We have no match for “${esc(query)}”</h3><p>Ask for it anyway and we will tell you if we can get it.</p><button class="btn" type="button" data-ask="${esc(query)}">Add it to my order as a request</button></div>`;
 }
 function setCat(k) {
   cat = k;
   document.querySelectorAll("[data-cat]").forEach(x => x.setAttribute("aria-pressed", x.dataset.cat === k));
 }
-$("cats").addEventListener("click", e => { const el = e.target.closest("[data-cat]"); if (el) { setCat(el.dataset.cat); drawGrid(); } });
-$("sort").addEventListener("change", drawGrid);
-$("q").addEventListener("input", () => {
-  setCat(""); drawGrid();
-  const r = $("shop").querySelector(".tools").getBoundingClientRect();
-  if ($("q").value && (r.top < 60 || r.top > innerHeight * .5)) $("shop").querySelector(".tools").scrollIntoView();
+$("cats").addEventListener("click", e => {
+  const el = e.target.closest("[data-cat]"); if (!el) return;
+  setCat(el.dataset.cat === cat ? "" : el.dataset.cat); query = ""; $("q").value = ""; drawGrid(); $("shop").scrollIntoView();
 });
+$("sort").addEventListener("change", drawGrid);
+
+/* search box with quick results */
+const closeSugg = () => { $("sugg").hidden = true; };
+$("q").addEventListener("input", () => {
+  const q = $("q").value.trim();
+  if (!q) { closeSugg(); if (query) { query = ""; drawGrid(); } return; }
+  const hit = find(q);
+  $("sugg").innerHTML = hit.slice(0, 5).map(p => `<button type="button" data-open="${p.id}">${pic(p)}<span>${p.name}</span><b>${rs(p.price)}</b></button>`).join("") || `<p>No match yet. Press Enter to ask us for it.</p>`;
+  $("sugg").hidden = false;
+});
+$("searchForm").addEventListener("submit", e => { e.preventDefault(); query = $("q").value.trim(); setCat(""); closeSugg(); drawGrid(); $("q").blur(); $("shop").scrollIntoView(); });
+$("searchForm").addEventListener("keydown", e => { if (e.key === "Escape") closeSugg(); });
+document.addEventListener("pointerdown", e => { if (!e.target.closest("#searchForm")) closeSugg(); });
+$("searchForm").addEventListener("focusout", e => { if (e.relatedTarget && !e.relatedTarget.closest("#searchForm")) closeSugg(); });
 
 /* ---------- projects ---------- */
-$("plist").innerHTML = sorted.map(p => `<article class="proj" id="p-${p.id}">
-  <div><h3>${p.name}</h3><p>${p.what}</p></div>
-  <ul class="parts">${Object.entries(p.parts).map(([id, q]) => `<li><button type="button" data-open="${id}" title="${byId[id].name}" aria-label="${byId[id].name}, quantity ${q}">${pic(byId[id])}${q > 1 ? `<b>×${q}</b>` : ""}</button></li>`).join("")}</ul>
-  <div class="ptotal"><span class="price">${rs(p.total)}</span><button class="btn" type="button" data-kit="${p.id}" aria-label="Add all parts for ${p.name}">Add all parts</button></div></article>`).join("");
+let proj = "robot";
+$("ptabs").innerHTML = PROJECTS.map(p => `<button type="button" role="tab" id="t-${p.id}" aria-controls="proj" data-proj="${p.id}">${p.name}</button>`).join("");
+function drawProject() {
+  const p = PROJECTS.find(p => p.id === proj);
+  document.querySelectorAll("[data-proj]").forEach(b => { const on = b.dataset.proj === proj; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+  $("proj").style.setProperty("--c", p.color); $("proj").setAttribute("aria-labelledby", "t-" + proj);
+  $("proj").innerHTML = `<div class="show"><h3>${p.name}</h3><p>${p.what}</p><img src="img/project-${p.id}.webp" alt="" width="1300" height="1000" loading="lazy"></div>
+  <div class="need"><h4>Main parts. Untick what you already have.</h4><ul>${Object.entries(p.parts).map(([id, q]) => `<li><label><input type="checkbox" checked value="${id}">${pic(byId[id])}<span>${q > 1 ? q + " × " : ""}${byId[id].name}</span><b>${rs(byId[id].price * q)}</b></label></li>`).join("")}</ul>
+  <div class="sum"><span class="price" id="psum" aria-live="polite"></span><button class="btn" type="button" data-kit>Add to cart</button></div></div>`;
+  sumProject();
+}
+const picked = () => [...$("proj").querySelectorAll("input:checked")].map(i => [i.value, PROJECTS.find(p => p.id === proj).parts[i.value]]);
+function sumProject() { const l = picked(); $("psum").textContent = rs(l.reduce((s, [id, q]) => s + byId[id].price * q, 0)); $("proj").querySelector("[data-kit]").disabled = !l.length; }
+$("proj").addEventListener("change", sumProject);
+$("ptabs").addEventListener("click", e => { const b = e.target.closest("[data-proj]"); if (b) { proj = b.dataset.proj; drawProject(); } });
+$("ptabs").addEventListener("keydown", e => {
+  const d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (!d) return;
+  proj = PROJECTS[(PROJECTS.findIndex(p => p.id === proj) + d + PROJECTS.length) % PROJECTS.length].id; drawProject(); $("t-" + proj).focus();
+});
 
 /* ---------- cart ---------- */
 let cart = {items: {}, asks: []};
@@ -142,7 +110,7 @@ function drawCart() {
   const rows = Object.entries(cart.items), any = rows.length || cart.asks.length;
   const wa = SHOP.whatsapp.replace(/\D/g, "");
   $("cart").innerHTML = `<div class="dh"><h2 id="hc">Cart</h2><button class="x" type="button" data-close aria-label="Close cart">${X}</button></div>
-  <ul class="items">${rows.map(([id, q]) => `<li><div class="thumb">${pic(byId[id])}</div><div>${byId[id].name}<small>${rs(byId[id].price * q)}</small></div>
+  <ul class="items">${rows.map(([id, q]) => `<li>${pic(byId[id])}<div>${byId[id].name}<small>${rs(byId[id].price * q)}</small></div>
     <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${byId[id].name}">−</button><b>${q}</b><button type="button" data-q="1" data-id="${id}" aria-label="One more ${byId[id].name}">+</button></div></li>`).join("")}
     ${cart.asks.map((a, i) => `<li><div></div><div>${esc(a)}<small>Request, price to be confirmed</small></div><div class="qty"><button type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">−</button></div></li>`).join("")}
     ${any ? "" : `<li style="display:block">Your cart is empty. Add a part, or start from a project.</li>`}</ul>
@@ -153,17 +121,17 @@ $("openCart").addEventListener("click", () => $("cart").showModal());
 
 /* ---------- product detail ---------- */
 function openDetail(id) {
-  const p = byId[id], d = digits(p.price);
+  const p = byId[id]; closeSugg();
   $("detail").innerHTML = `<div class="dgrid"><div class="big">${pic(p)}</div><div class="dt"><button class="x" type="button" data-close aria-label="Close">${X}</button>
     <h2>${p.name}</h2><p class="spec">${p.spec}</p><p>${p.info}</p>
-    <div class="buy" title="${d.map(c => NAMES[c]).join(", ")}, gold">${price(p.price)}<button class="btn" type="button" data-add="${id}">Add to cart</button></div>
+    <div class="buy">${price(p.price)}<button class="btn" type="button" data-add="${id}">Add to cart</button></div>
     <h3>Often used with</h3><div class="goes">${p.with.map(w => `<button type="button" data-open="${w}">${pic(byId[w])}<span>${byId[w].name}</span><b>${rs(byId[w].price)}</b></button>`).join("")}</div></div></div>`;
   if (!$("detail").open) $("detail").showModal();
   $("detail").scrollTop = 0;
 }
 
 /* ---------- paste a list ---------- */
-const intro = `<h3>Your matches appear here</h3><p style="margin-top:8px">Anything we cannot match goes into the order as a request, so nothing on your list is lost.</p>`;
+const intro = `<h3>Your matches appear here</h3><p>Anything we cannot match goes into the order as a request, so nothing on your list is lost.</p>`;
 let found = [];
 $("listOut").innerHTML = intro;
 $("listForm").addEventListener("submit", e => {
@@ -178,9 +146,9 @@ $("listForm").addEventListener("submit", e => {
     if (p && p.pack && !/\b(kit|pack|set|box)s?\b/i.test(t)) q = 1;  // "10 resistors" means pieces, not ten kits
     return {line, q: Math.max(1, q), p};
   });
-  if (!found.length) { $("listOut").innerHTML = `<h3>The list is empty</h3><p style="margin-top:8px">Type at least one part, such as “2x sg90 servo”.</p>`; return; }
+  if (!found.length) { $("listOut").innerHTML = `<h3>The list is empty</h3><p>Type at least one part, such as “2x sg90 servo”.</p>`; return; }
   const hit = found.filter(f => f.p), t = hit.reduce((s, f) => s + f.p.price * f.q, 0);
-  $("listOut").innerHTML = `<h3>${hit.length} of ${plural(found.length, "line")} matched</h3><ul class="lines" style="margin-top:12px">${found.map(f => f.p
+  $("listOut").innerHTML = `<h3>${hit.length} of ${plural(found.length, "line")} matched</h3><ul class="lines">${found.map(f => f.p
     ? `<li>${pic(f.p)}<div>${f.p.name}<small>You wrote: ${esc(f.line)}</small></div><b>${f.q} × ${rs(f.p.price)}</b></li>`
     : `<li><span></span><div>${esc(f.line)}<small>Not in the shop. Will be sent as a request.</small></div><b></b></li>`).join("")}</ul>
     <button class="btn" type="button" data-addlist>Add all to cart${t ? ", " + rs(t) : ""}</button>`;
@@ -193,7 +161,8 @@ document.addEventListener("click", async e => {
   const d = el.dataset;
   if (d.open) openDetail(d.open);
   else if (d.add) { add(d.add); save(); if ($("detail").open) $("detail").close(); toast(byId[d.add].name + " added"); }
-  else if (d.kit) { const p = PROJECTS.find(x => x.id === d.kit); for (const [id, q] of Object.entries(p.parts)) add(id, q); save(); $("cart").showModal(); }
+  else if ("kit" in d) { picked().forEach(([id, q]) => add(id, q)); save(); $("cart").showModal(); }
+  else if (el.id === "heroKit") { Object.entries(PROJECTS.find(p => p.id === "robot").parts).forEach(([id, q]) => add(id, q)); save(); $("cart").showModal(); }
   else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your order"); }
   else if ("addlist" in d) { found.forEach(f => f.p ? add(f.p.id, f.q) : ask(f.line)); found = []; $("listText").value = ""; $("listOut").innerHTML = intro; save(); $("cart").showModal(); }
   else if (d.q) {
@@ -213,5 +182,6 @@ $("contact").innerHTML = [["WhatsApp", SHOP.whatsapp && "+" + SHOP.whatsapp.repl
   .filter(r => r[1]).map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
 if (SHOP.preview) { $("preview").textContent = "Test site. Prices are samples and orders are not open yet."; $("preview").hidden = false; }
 
-drawBudget(); drawGrid(); save();
+$("heroKit").textContent = `Add the whole kit, ${rs(Object.entries(PROJECTS.find(p => p.id === "robot").parts).reduce((s, [id, q]) => s + byId[id].price * q, 0))}`;
+drawGrid(); drawProject(); save();
 })();

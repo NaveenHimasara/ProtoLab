@@ -3,109 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ProtoLab | Electronics parts for what you are building</title>
-<meta name="description" content="Boards, sensors, motors, power modules and tools. Set a budget and see which projects it covers.">
+<title>ProtoLab | Electronics parts, boards and robot kits</title>
+<meta name="description" content="Boards, sensors, motors, power modules and tools. Take the robot apart and buy any piece of it.">
 <!-- Test stage: remove the next line when the shop opens -->
 <meta name="robots" content="noindex,nofollow">
-<meta name="theme-color" content="#8cc8df">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <a class="skip" href="#shop">Skip to the shop</a>
-
 <p class="notice" id="preview" hidden></p>
-<header class="top">
-  <a class="logo" href="#top" aria-label="ProtoLab home">
-    <svg viewBox="0 0 44 24" aria-hidden="true"><path d="M0 12h44" stroke="#0f2430" stroke-width="2.5"/><rect x="7" y="3" width="30" height="18" rx="7" fill="#0f2430"/><path d="M14 3v18" stroke="#d42a2a" stroke-width="4"/><path d="M21.5 3v18" stroke="#f5cf1d" stroke-width="4"/><path d="M29 3v18" stroke="#8cc8df" stroke-width="4"/></svg>
-    <span>ProtoLab</span>
-  </a>
-  <nav aria-label="Main">
-    <a href="#shop">Shop</a><a href="#projects">Projects</a><a href="#list">Paste a list</a><a href="#order">Ordering</a>
-  </nav>
-  <label class="search"><span class="vh">Search parts</span>
-    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
-    <input id="q" type="search" placeholder="Search parts" autocomplete="off">
-  </label>
-  <button class="cartbtn" id="openCart" type="button">Cart <b id="cartCount">0</b></button>
+<header class="top" id="top">
+  <div class="wrap bar">
+    <a class="logo" href="#top" aria-label="ProtoLab home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#15171a"/><path d="M11 20V8h6a5 5 0 0 1 0 10h-6" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/><circle cx="11" cy="23.5" r="2.6" fill="none" stroke="#ff6a2b" stroke-width="2.4"/></svg>ProtoLab</a>
+    <form class="search" id="searchForm" role="search">
+      <label class="vh" for="q">Search parts</label>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
+      <input id="q" type="search" placeholder="Search for a part" autocomplete="off" aria-controls="sugg">
+      <div class="sugg" id="sugg" hidden></div>
+    </form>
+    <nav aria-label="Main"><a href="#shop">Shop</a><a href="#projects">Projects</a><a href="#list">Paste a list</a></nav>
+    <button class="cartbtn" id="openCart" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/></svg>Cart <b id="cartCount">0</b></button>
+  </div>
 </header>
 
-<main id="top">
+<main>
   <section class="hero" aria-labelledby="h1">
-    <div class="wrap herotext">
-      <h1 id="h1">Set your budget. <br>See what you can build.</h1>
-      <p>ProtoLab sells boards, sensors, motors and tools. Change the bands and the resistor becomes your budget.</p>
-    </div>
-    <div class="bench">
-      <div class="lead"></div>
-      <div class="resistor" id="resistor">
-        <svg class="body" viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
-          <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9b98a"/><stop offset=".22" stop-color="#f6e3c3"/><stop offset=".6" stop-color="#e2c598"/><stop offset="1" stop-color="#a98453"/></linearGradient></defs>
-          <path fill="url(#g)" d="M60 0H170C225 0 225 26 280 26H720C775 26 775 0 830 0H940Q1000 0 1000 70V170Q1000 240 940 240H830C775 240 775 214 720 214H280C225 214 225 240 170 240H60Q0 240 0 170V70Q0 0 60 0Z"/>
-        </svg>
-        <div id="bands"></div>
+    <div class="wrap herobox">
+      <div class="herotext">
+        <h1 id="h1">Take it apart. <br>Buy any piece.</h1>
+        <p>This robot car is made from parts in our shop. Turn it around, pull it apart, and tap a price to see that part.</p>
+        <div class="heroact"><button class="btn" type="button" id="heroKit">Add the whole kit</button><a class="btn ghost" href="#shop">See all parts</a></div>
       </div>
-    </div>
-    <div class="wrap">
-      <h2 class="fits" id="fits" aria-live="polite"></h2>
-      <div class="builds" id="builds"></div>
+      <div class="stage" id="stage">
+        <img src="img/project-robot.webp" alt="The parts of a robot car: chassis, Uno board, motor driver, distance sensor, servo and batteries" id="poster">
+        <canvas id="scene" aria-hidden="true"></canvas>
+        <div id="tags"></div>
+        <button class="toggle" id="toggle" type="button" hidden>Put it together</button>
+      </div>
     </div>
   </section>
 
+  <section class="wrap cats" aria-label="Categories" id="cats"></section>
+
   <section class="wrap sec" id="shop" aria-labelledby="hs">
-    <div class="sechead">
-      <h2 id="hs">Shop</h2>
-      <p>Every price tag is a resistor too. Read the bands left to right: the digits, then how many zeros. The gold band ends the price.</p>
-      <ol class="key" id="key" aria-label="Resistor colour code"></ol>
-    </div>
-    <div class="tools">
-      <div class="cats" id="cats" role="group" aria-label="Category"></div>
-      <label class="sort">Sort <select id="sort"><option value="">By category</option><option value="lo">Price, low to high</option><option value="hi">Price, high to low</option></select></label>
-    </div>
+    <div class="head"><h2 id="hs">All parts</h2>
+      <label class="sort">Sort by <select id="sort"><option value="">category</option><option value="lo">lowest price</option><option value="hi">highest price</option></select></label></div>
     <p class="vh" id="count" aria-live="polite"></p>
     <div class="grid" id="grid"></div>
   </section>
 
-  <section class="projects" id="projects" aria-labelledby="hp">
-    <div class="wrap sec">
-      <div class="sechead"><h2 id="hp">Projects</h2><p>The main electronics for each build. Add it all, then remove what you already own.</p></div>
-      <div id="plist"></div>
-    </div>
+  <section class="wrap sec" id="projects" aria-labelledby="hp">
+    <div class="head"><h2 id="hp">Start with a project</h2></div>
+    <div class="tabs" role="tablist" aria-label="Projects" id="ptabs"></div>
+    <div class="proj" id="proj" role="tabpanel" tabindex="0"></div>
   </section>
 
-  <section class="wrap sec split" id="list" aria-labelledby="hl">
-    <div>
-      <h2 id="hl">Paste a parts list</h2>
-      <p>One part per line, with the quantity if you need more than one. We match each line to the shop.</p>
-      <form id="listForm">
-        <label class="vh" for="listText">Parts list</label>
-        <textarea id="listText" rows="7" placeholder="2x sg90 servo&#10;esp32&#10;oled display&#10;jumper wires"></textarea>
-        <button class="btn" type="submit">Find these parts</button>
-      </form>
-    </div>
-    <div id="listOut" class="listout" aria-live="polite"></div>
-  </section>
-
-  <section class="order" id="order" aria-labelledby="ho">
-    <div class="wrap sec">
-      <h2 id="ho">How ordering works</h2>
-      <ol class="steps">
-        <li><h3>Fill the cart</h3><p>Single parts, a full project, or your own list. The cart stays saved on your device.</p></li>
-        <li><h3>Send it to us</h3><p>Checkout writes the order out as a message, with quantities and the total.</p></li>
-        <li><h3>We confirm</h3><p>We reply with stock, delivery cost and how to pay. You pay nothing before that.</p></li>
-      </ol>
-      <dl class="contact" id="contact"></dl>
+  <section class="wrap sec" id="list" aria-labelledby="hl">
+    <div class="paste">
+      <div><h2 id="hl">Have a parts list? Paste it.</h2>
+        <p>One part per line. Add a number if you need more than one.</p>
+        <form id="listForm"><label class="vh" for="listText">Parts list</label>
+          <textarea id="listText" rows="7" placeholder="2x sg90 servo&#10;esp32&#10;oled display&#10;jumper wires"></textarea>
+          <button class="btn" type="submit">Find these parts</button></form></div>
+      <div id="listOut" class="listout" aria-live="polite"></div>
     </div>
   </section>
 </main>
 
-<footer class="wrap foot"><span>ProtoLab</span><a href="#top">Back to top</a></footer>
+<footer>
+  <div class="wrap foot">
+    <div><h2>How to order</h2><p>Fill the cart and send it to us as a message. We reply with stock, delivery cost and how to pay. You pay nothing before that.</p></div>
+    <dl class="contact" id="contact"></dl>
+    <p class="end"><span>ProtoLab</span><a href="#top">Back to top</a></p>
+  </div>
+</footer>
 
 <dialog id="cart" class="drawer" aria-labelledby="hc"></dialog>
 <dialog id="detail" class="detail" aria-label="Product"></dialog>
 <div id="toast" role="status"></div>
-
-<script src="js/data.js"></script><script src="js/art.js"></script><script src="js/app.js"></script>
+<script src="js/data.js"></script><script src="js/app.js"></script>
+<script src="js/vendor/three.min.js" defer></script><script src="js/models.js" defer></script><script src="js/hero.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>Product shots</title>
+<!-- Makes the pictures in img/. Run with: node tools/render.js -->
+<script src="../js/vendor/three.min.js"></script><script src="../js/data.js"></script><script src="../js/models.js"></script>
+<script>
+const R = new THREE.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: true}); R.setClearColor(0, 0);
+const scene = new THREE.Scene(), sun = MODELS.studio(R, scene), cam = new THREE.PerspectiveCamera(20, 1, .1, 900);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({opacity: .26})); floor.receiveShadow = true; scene.add(floor);
+const TURN = {hcsr04: -.45, dht22: -.5, sg90: .45, mg996r: .45, tt: .55, meter: -.35, oled: -.4, lcd: -.4, pump: .4, chassis: .6, cell: .5, iron: .35, jumpers: .4, breadboard: .5, nema17: .5, resistors: .5};
+function shoot(g, w, h, dir, pad) {
+  scene.add(g); g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+  MODELS.aim(sun, c, r); R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); dir = new THREE.Vector3(...dir).normalize();
+  // move back until every real vertex is inside the frame, then centre
+  const pts = [], v = new THREE.Vector3(); g.traverse(o => { if (o.isMesh) { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i += 3) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).clone()); } });
+  let d = r * 6; const t = c.clone();
+  for (let n = 0; n < 12; n++) {
+    cam.position.copy(t).addScaledVector(dir, d); cam.lookAt(t); cam.updateMatrixWorld(); let a = 9, b = -9, e = 9, f = -9;
+    pts.forEach(p => { v.copy(p).project(cam); a = Math.min(a, v.x); b = Math.max(b, v.x); e = Math.min(e, v.y); f = Math.max(f, v.y); });
+    const k = Math.tan(cam.fov * Math.PI / 360) * d; t.addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), (a + b) / 2 * k * cam.aspect).addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), (e + f) / 2 * k);
+    d *= Math.max((b - a) / 2, (f - e) / 2) / pad;
+  }
+  cam.position.copy(t).addScaledVector(dir, d); cam.lookAt(t); R.render(scene, cam); scene.remove(g); return R.domElement.toDataURL("image/webp", .9);
+}
+function product(id) { const g = MODELS.make(id); g.rotation.y = TURN[id] ?? .5; return shoot(g, 800, 640, id === "breadboard" || id === "jumpers" ? [0, 1, 1.15] : [0, .72, 1.2], .84); }
+/* parts laid out in rows, like on a workbench */
+function layout(id) {
+  const items = Object.entries(PROJECTS.find(p => p.id === id).parts).flatMap(([k, n]) => Array.from({length: n}, () => k)).map(k => { const g = MODELS.make(k); g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g); return {g, b, w: b.max.x - b.min.x, d: b.max.z - b.min.z}; }).sort((a, b) => b.d * b.w - a.d * a.w);
+  const W = Math.max(...items.map(i => i.w), Math.sqrt(items.reduce((s, i) => s + (i.w + 1.5) * (i.d + 1.5), 0)) * 1.25), rows = [];
+  items.forEach(i => { let r = rows.find(r => r.w + i.w + 1.4 <= W + .1); if (!r) rows.push(r = {w: -1.4, d: 0, it: []}); r.it.push(i); r.w += i.w + 1.4; r.d = Math.max(r.d, i.d); });
+  const all = new THREE.Group(); let z = 0; rows.forEach(r => { const gap = r.it.length > 1 ? (W - r.w) / (r.it.length - 1) : 0; let x = r.it.length > 1 ? 0 : (W - r.w) / 2; r.it.forEach(i => { i.g.position.set(x - i.b.min.x, 0, z + r.d / 2 - (i.b.min.z + i.b.max.z) / 2); all.add(i.g); x += i.w + 1.4 + Math.min(gap, 6); }); z += r.d + 1.3; });
+  all.rotation.y = .22; return shoot(all, 1300, 1000, [0, 1.5, 1], .88);
+}
+</script>

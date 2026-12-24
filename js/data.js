@@ -16,8 +16,8 @@ const CATEGORIES = [
 ];
 
 /* pack: true for items sold as a pack, so "10 resistors" in a pasted list adds one pack, not ten.
-   price: rupees, at most 3 leading digits (1,950 yes, 1,955 no) so the price bands can show it.
-   photo: optional, e.g. "photos/uno.jpg". Without it the drawing in art.js is used. */
+   price: rupees.
+   photo: optional, e.g. "photos/uno.jpg". Without it the 3D picture img/<id>.webp is used. */
 const PRODUCTS = [
   {id:"uno", cat:"boards", name:"Uno R3 board with USB cable", price:1950, spec:"ATmega328P, 5 V, 14 digital pins", tags:"arduino uno r3 atmega328", info:"The usual first board. Runs from USB or a 7 to 12 V supply and fits standard Uno shields.", with:["breadboard","jumpers","hcsr04"]},
   {id:"nano", cat:"boards", name:"Nano V3 board", price:1050, spec:"ATmega328P, 5 V, fits a breadboard", tags:"arduino nano v3 ch340", info:"The same chip as the Uno in a board small enough to sit on a breadboard.", with:["breadboard","jumpers","oled"]},
@@ -49,16 +49,16 @@ const PRODUCTS = [
 
   {id:"breadboard", cat:"bench", name:"Breadboard, 830 points", price:350, spec:"Full size, 2 power rails per side", tags:"breadboard bread board 830 solderless", info:"Build and change a circuit without solder.", with:["jumpers","resistors","nano"]},
   {id:"jumpers", cat:"bench", name:"Jumper wires, 40 pieces", pack:true, price:260, spec:"20 cm, male to female", tags:"jumper wire wires dupont male female cable", info:"A ribbon of 40 wires. Peel off as many as you need.", with:["breadboard","uno"]},
-  {id:"resistors", cat:"bench", name:"Resistor kit, 600 pieces", pack:true, price:890, spec:"30 values, 1/4 W, 1 %", tags:"resistor resistors kit 10k 1k 220 ohm", info:"Thirty common values, twenty of each. Their colour bands work like our price tags.", with:["breadboard","meter"]},
+  {id:"resistors", cat:"bench", name:"Resistor kit, 600 pieces", pack:true, price:890, spec:"30 values, 1/4 W, 1 %", tags:"resistor resistors kit 10k 1k 220 ohm", info:"Thirty common values, twenty of each. The colour bands show the value.", with:["breadboard","meter"]},
   {id:"iron", cat:"bench", name:"Soldering iron, 60 W", price:1850, spec:"Adjustable temperature, 230 V", tags:"soldering iron solder 60w", info:"Adjustable from 200 to 450 °C, with a replaceable tip.", with:["meter","resistors"]},
   {id:"meter", cat:"bench", name:"Digital multimeter", price:2450, spec:"Volts, amps, ohms, continuity", tags:"multimeter meter digital tester", info:"Finds the loose wire, the flat battery and the wrong resistor.", with:["iron","resistors"]}
 ];
 
 const PROJECTS = [
-  {id:"switch", name:"Wi-Fi switch", what:"Turn a low-voltage lamp or fan on from your phone.", parts:{esp8266:1, relay:1, jumpers:1}},
-  {id:"parking", name:"Parking distance display", what:"Shows how many centimetres are left behind the car.", parts:{nano:1, hcsr04:1, oled:1, breadboard:1, jumpers:1}},
-  {id:"plant", name:"Automatic plant waterer", what:"Waters the pot when the soil dries out.", parts:{nano:1, soil:1, relay:1, pump:1, breadboard:1, jumpers:1}},
-  {id:"weather", name:"Weather station", what:"Temperature and humidity on a screen and over Wi-Fi.", parts:{esp32:1, dht22:1, oled:1, breadboard:1, jumpers:1}},
-  {id:"robot", name:"Obstacle-avoiding robot", what:"Looks left and right, then drives around what is in the way.", parts:{uno:1, chassis:1, l298n:1, hcsr04:1, sg90:1, cell:2, tp4056:1, jumpers:1}},
-  {id:"arm", name:"Desktop robot arm", what:"Four small servos and the electronics to drive them. You print or cut the frame.", parts:{uno:1, sg90:4, buck:1, cell:2, tp4056:1, breadboard:1, jumpers:1}}
+  {id:"switch", color:"#a9d4ff", name:"Wi-Fi switch", what:"Turn a low-voltage lamp or fan on from your phone.", parts:{esp8266:1, relay:1, jumpers:1}},
+  {id:"parking", color:"#ffd64f", name:"Parking distance display", what:"Shows how many centimetres are left behind the car.", parts:{nano:1, hcsr04:1, oled:1, breadboard:1, jumpers:1}},
+  {id:"plant", color:"#a5e2b4", name:"Automatic plant waterer", what:"Waters the pot when the soil dries out.", parts:{nano:1, soil:1, relay:1, pump:1, breadboard:1, jumpers:1}},
+  {id:"weather", color:"#c5d3ff", name:"Weather station", what:"Temperature and humidity on a screen and over Wi-Fi.", parts:{esp32:1, dht22:1, oled:1, breadboard:1, jumpers:1}},
+  {id:"robot", color:"#ffb08f", name:"Obstacle-avoiding robot", what:"Looks left and right, then drives around what is in the way.", parts:{uno:1, chassis:1, l298n:1, hcsr04:1, sg90:1, cell:2, tp4056:1, jumpers:1}},
+  {id:"arm", color:"#ffc4d6", name:"Desktop robot arm", what:"Four small servos and the electronics to drive them. You print or cut the frame.", parts:{uno:1, sg90:4, buck:1, cell:2, tp4056:1, breadboard:1, jumpers:1}}
 ];
