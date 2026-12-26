@@ -96,8 +96,8 @@ try:
     # orders: what the ERP sells
     import gzip
     os.makedirs(f"{tmp}/public/pictures"); feed = f"{tmp}/public/shop.json.gz"; seen = [0]
-    def erp(**stock):
-        seen[0] += 1; open(feed, "wb").write(gzip.compress(json.dumps({"items": [{"id": "uno", "name": "Uno", "price": stock.get("price", 1950), "stock": stock.get("uno", 50)}, {"id": "led", "name": "LED", "price": 5.5, "stock": 100}]}).encode(), mtime=0)); os.utime(feed, (1e9 + seen[0], 1e9 + seen[0]))
+    def erp(web=None, **stock):
+        seen[0] += 1; open(feed, "wb").write(gzip.compress(json.dumps({"items": [{"id": "uno", "name": "Uno", "price": stock.get("price", 1950), "stock": stock.get("uno", 50)}, {"id": "led", "name": "LED", "price": 5.5, "stock": 100}], **({"settings": web} if web else {})}).encode(), mtime=0)); os.utime(feed, (1e9 + seen[0], 1e9 + seen[0]))
     R = {"no": "PL-261226-1234", "items": [{"id": "uno", "name": "Uno", "price": 1950, "q": 2}, {"id": "led", "name": "LED", "price": 5.5, "q": 3}], "asks": ["2 x LM317"], "fee": 450, "way": "courier", "name": "Old", "phone": "0711111111", "address": "1 <b> Rd"}
     ok("no products to check against: no order", call("order", R, "tok1")[0] == 503); erp()
     s, c, _ = call("order", R, "tok1"); ok("order kept, total worked out here", s == 200 and c["order"]["total"] == 4366.5 and c["order"]["status"] == "new" and c["order"]["no"] == R["no"])
@@ -112,6 +112,10 @@ try:
     erp(uno=1); s1, c1, _ = call("order", N, "tok1"); ok("not more than the stock, also in two lines", s1 == 409 and "Only 1 in stock" in c1["error"] and call("order", {**N, "items": [{"id": "uno", "name": "", "price": 1950, "q": 1}] * 2}, "tok1")[0] == 409)
     erp(uno=0); ok("out of stock is refused", "out of stock" in call("order", N, "tok1")[1]["error"]); erp(price=2000); ok("a new price is told to the customer", "2000.00" in call("order", N, "tok1")[1]["error"]); erp()
     ok("an item that left the shop is refused", call("order", {**N, "items": [{"id": "gone", "name": "Gone", "price": 1, "q": 1}]}, "tok1")[0] == 409)
+    W = {"courier": 500, "freeDelivery": 5000}; erp(W); s, c, _ = call("order", N, "tok1"); ok("an old courier charge is refused", s == 409 and "500.00" in c["error"])
+    s, c, _ = call("order", {**N, "no": "PL-261226-5551", "fee": 500}, "tok1"); s2, c2, _ = call("order", {**N, "no": "PL-261226-5552", "items": [{"id": "uno", "name": "Uno", "price": 1950, "q": 3}], "fee": 0}, "tok1")
+    ok("the new charge is right, and free from the free delivery amount", s == s2 == 200 and c["order"]["total"] == 4416.5 and c2["order"]["total"] == 5850)
+    ok("only a price request: the courier charge comes later", call("order", {**N, "no": "PL-261226-5553", "items": [], "fee": 0}, "tok1")[0] == 200 and call("order", {**N, "no": "PL-261226-5554", "way": "ride", "fee": 0}, "tok1")[0] == 200); erp()
     s, c, _ = call("guest-order", {**N, "name": "Guest", "way": "pickup", "address": ""}, ip="50"); ok("an order without an account is kept, no courier fee for pickup", s == 200 and c["order"]["no"] == N["no"] and c["order"]["total"] == 3916.5 and c["order"]["status"] == "new")
     ok("the guest's order sent twice is kept once", call("guest-order", {**N, "name": "Guest", "way": "pickup", "address": ""}, ip="50")[1]["order"]["no"] == N["no"])
     s, c, _ = call("guest-order", {**N, "name": "Thief"}, ip="51"); ok("nobody can write over or read it with its number", s == 200 and c["order"]["no"] != N["no"] and c["order"]["name"] == "Thief")
