@@ -52,9 +52,9 @@
         <ol>
           <li><i>1</i><span>Paste or add item list</span></li>
           <li><i>2</i><span>Select Search button</span></li>
-          <li><i>3</i><span>Check the price list</span></li>
+          <li><i>3</i><span>Check the matches</span></li>
           <li><i>4</i><span>Change quantities</span></li>
-          <li><i>5</i><span>Add Order button</span></li>
+          <li><i>5</i><span>Confirm the order</span></li>
         </ol>
       </div>
       <p class="sheet"><a href="protolab-item-list.xlsx" download>Excel sheet template</a><button type="button" id="pick">Upload Excel sheet</button><input type="file" id="file" accept=".xlsx,.csv,.txt" hidden></p>
@@ -77,7 +77,7 @@
     </section>
   </div>
 
-  <section class="result" id="result" aria-labelledby="hr" hidden></section>
+  <section class="result" id="result" aria-label="Your item list" hidden></section>
 
   <ul class="promise">
     <li><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.650a1 1 0 0 0-.22-.624l-3.480-4.350A1 1 0 0 0 17.520 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg></i><div><b>Free delivery</b><p>Orders over <span id="free"></span></p></div></li>
@@ -98,8 +98,9 @@
 
 <aside id="cart" class="drawer" aria-labelledby="hc" hidden></aside>
 <dialog id="detail" class="detail" aria-label="Product"></dialog>
+<dialog id="bomBox" class="bombox" aria-labelledby="hr"></dialog>
 <dialog id="policy" class="detail small" aria-labelledby="hpol"></dialog>
 <div id="toast" role="status"></div>
-<script src="js/data.js"></script><script src="js/products.js"></script><script src="js/sheet.js"></script><script src="js/app.js"></script>
+<script src="js/data.js"></script><script src="js/products.js"></script><script src="js/match.js"></script><script src="js/sheet.js"></script><script src="js/app.js"></script>
 </body>
 </html>
