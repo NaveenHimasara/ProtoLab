@@ -155,13 +155,19 @@ let drawPopular;
 const tile = p => `<article><div class="pw"><a class="pic" href="#p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a>${heart(p)}${eye(p)}</div>
     <h3><a href="#p/${p.id}">${esc(p.name)}</a></h3>${stockSign(p)}<p>${rs(p.price)}</p>
     ${isOut(p) ? "" : `<button class="add" type="button" data-add="${p.id}" aria-label="Add ${esc(p.name)} to cart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button>`}</article>`;
+const TABS = {
+  new: () => [...new Set([...PRODUCTS.filter(p => p.id.includes("-")).reverse().map(p => p.id), ...NEW_ARRIVALS])].filter(id => byId[id]).slice(0, 21).map(id => byId[id]),
+  all: order => [...PRODUCTS].sort((a, b) => order.indexOf(a.cats[0]) - order.indexOf(b.cats[0])),
+  // was out of stock and came back in the last 60 days, the latest first. Never an item that is out of stock now.
+  restock: () => PRODUCTS.filter(p => p.back && !isOut(p) && Date.now() / 1000 - p.back < 60 * 86400).sort((a, b) => b.back - a.back).slice(0, 21)
+};
 let view = {tab: "new"};
 function drawGrid() {
-  const {tab, q} = view, added = PRODUCTS.filter(p => !COPY.items.some(i => i.id === p.id)).reverse().map(p => p.id);
-  const list = q ? find(q) : (tab === "new" ? [...new Set([...added, ...NEW_ARRIVALS])].filter(id => byId[id]).slice(0, 21) : RESTOCK.filter(id => byId[id])).map(id => byId[id]);
+  const {tab, q} = view, order = [...CATS.values()];   // a "-" in the id: added in the ERP, so newer than the first items
+  const list = q ? find(q) : TABS[tab](order);
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
-  $("hs").textContent = q ? `${plural(list.length, "result")} for “${q}”` : "";
-  $("grid").innerHTML = list.map(tile).join("")
+  $("hs").textContent = q ? `${plural(list.length, "result")} for “${q}”` : tab === "all" ? plural(list.length, "product") : "";
+  $("grid").innerHTML = list.map(tile).join("") || (!q ? `<div class="empty"><h3>Nothing came back in stock lately</h3><p>When an item that was out of stock is here again, you see it in this list.</p></div>` : "")
     || `<div class="empty"><h3>We have no match for “${esc(q)}”</h3><p>Ask for it anyway and we will tell you if we can get it.</p><button class="pill solid" type="button" data-ask="${esc(q)}">Add it to my order as a request</button></div>`;
 }
 const show = (v, go) => { goHome(); view = v; drawGrid(); if (go) $("shop").scrollIntoView(); };
@@ -293,7 +299,7 @@ function drawPay() {
   $("pay").innerHTML = `<p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
     ${me ? `<a class="to" href="#account">${me.address || me.city ? `Deliver to: ${esc([me.address, me.city].filter(Boolean).join(", "))}` : "Add your delivery address"}</a>` : ""}
     <a class="pill solid" href="#checkout">Checkout</a>
-    ${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}`;
+    ${SHOP.preview ? "<small>Test site. Prices are samples. We confirm the real price before you pay.</small>" : ""}`;
 }
 /* typing a quantity in the cart: only the numbers change, so the box keeps its cursor */
 $("cart").addEventListener("input", e => {
@@ -576,7 +582,7 @@ const drawOrders = () => { $("olist").innerHTML = ordersError ? `<p class="err">
 /* order history. The pictures of one order are shown together, like a group of photos in WhatsApp: at most 4, then +N */
 const thing = i => byId[i.id] ? pic(byId[i.id]) : `<span class="no">?</span>`;
 const mosaic = o => { const l = [...o.items.map(thing), ...o.asks.map(() => `<span class="no">?</span>`)], n = l.length; return `<span class="mos m${Math.min(4, n)}" aria-hidden="true">${l.slice(0, 4).map((p, i) => `<i>${p}${i === 3 && n > 4 ? `<b>+${n - 3}</b>` : ""}</i>`).join("")}</span>`; };
-const STATUS = {test: "Test order"};
+const STATUS = {test: "Test order", new: "Received", confirmed: "Confirmed", paid: "Paid", sent: "Sent", done: "Done", cancelled: "Cancelled"};
 function orderRow(o) {
   const on = o.no === openOrder, n = o.items.length + o.asks.length;
   return `<article class="ord"><button type="button" class="oh" data-order="${o.no}" aria-expanded="${on}">${mosaic(o)}<span class="ot"><b>${o.no}</b><small>${day(o.date)} · ${plural(n, "item")}</small><em class="tag">${STATUS[o.status] || esc(o.status)}</em></span><strong>${orderTotal(o)}</strong><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>${on ? orderBody(o) : ""}</article>`;
@@ -611,7 +617,7 @@ function toCart({items, asks}, then) {
   const put = keepOld => {
     if (!keepOld) cart = {items: {}, asks: []};
     for (const [id, q] of Object.entries(items)) add(id, q); asks.forEach(ask);
-    draft.no = undefined; draft.done = undefined; draft.ready = undefined; keepDraft(); save(); then();
+    draft.no = undefined; draft.done = undefined; keepDraft(); save(); then();
   };
   const n = Object.keys(cart.items).length + cart.asks.length;
   if (!n) return put(false);
@@ -752,12 +758,11 @@ function newNumber() {
 const steps = n => `<ol class="steps">${["Check order", "Address and payment", "Place order"].map((t, i) => `<li${i === n ? ` aria-current="step"` : i < n ? ` class="done"` : ""}><i>${i < n ? TICK : i + 1}</i><span>${t}</span></li>`).join("")}</ol>`;
 const sums = () => `<dl class="sums"><div><dt>Components price</dt><dd>${rs(sum())}</dd></div><div><dt>${way() === "courier" ? "Courier fee" : WAYS[way()][0]}</dt><dd>${feeText(way())}</dd></div>
   ${cart.asks.length ? `<div><dt>${plural(cart.asks.length, "request")}</dt><dd>Price to be confirmed</dd></div>` : ""}<div class="all"><dt>Total price</dt><dd>${totalText()}</dd></div></dl>`;
-const trial = SHOP.preview ? `<p class="trial">Test site. Prices and the courier fee are samples and orders are not open yet.</p>` : "";
+const trial = SHOP.preview ? `<p class="trial">Test site. Prices and the courier fee are samples. We tell you the real price before you pay.</p>` : "";
 
 function drawCheckout() {
   if (shown === "@checkout/placed" && draft.done) return drawPlaced();
   if (shown === "@checkout" || !hasOrder() || tooMany()) return drawCheck();
-  if (shown === "@checkout/placed" && draft.ready) return drawPlaced();
   if (!draft.no) { draft.no = newNumber(); keepDraft(); }
   drawDetails();
 }
@@ -802,13 +807,14 @@ function fitDetails() {
   $("address").required = $("city").required = typed;
   $("facts").innerHTML = facts(); $("sums").innerHTML = sums();
 }
-/* An order of a signed-in customer is kept in the order history. The shop gets no message yet (next update), so this page must not say "received". */
+/* The order is on the server now, where the ERP of the shop shows it. */
 function drawPlaced() {
   const o = draft.done, row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, call = `<a href="${$("tel").href}">${esc(SHOP.phone)}</a>`;
-  $("product").innerHTML = `${crumbs("Place order", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(2)}<section class="card"><h1 id="pn" tabindex="-1">${o ? "Your order is saved" : "Online orders open soon"}</h1>
-  <p class="ok">${o ? `You can see it in My Account, under Order history. But this is still a test site, so the shop <b>did not get it</b>. Please do not pay yet. To buy now, call us on ${call}.` : `Your order was <b>not sent</b> to the shop, because this is still a test site. Please do not pay yet. To buy now, call us on ${call}. Your cart is still here.`}</p>
-  <dl class="sums plain">${o ? row("Order number", o.no) + row("Total price", orderTotal(o)) + row("Name", esc(o.name)) + row("Phone number", esc(o.phone)) + (o.way === "pickup" ? "" : row("Address", esc(o.address))) : facts()}${row("Payment", "Bank transfer")}${row("Package", WAYS[o ? o.way : way()][0])}</dl>
-  <p class="two3">${o ? `<a class="pill" href="#account" data-totopic="orders">See my order history</a>` : `<a class="pill" href="#checkout/details">Change details</a>`}<a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
+  $("product").innerHTML = `${crumbs("Place order", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(2)}<section class="card"><h1 id="pn" tabindex="-1">We got your order</h1>
+  <p class="ok">We check it and call you on ${esc(o.phone)}. <b>Please pay only after we confirm.</b>${SHOP.preview ? " This is still a test site and the prices are samples, so we tell you the real price first." : ""} Questions? Call us on ${call}.</p>
+  <dl class="sums plain">${row("Order number", o.no)}${row("Total price", orderTotal(o))}${row("Name", esc(o.name))}${row("Phone number", esc(o.phone))}${o.way === "pickup" ? "" : row("Address", esc(o.address))}${row("Payment", "Bank transfer")}${row("Package", WAYS[o.way][0])}</dl>
+  ${me ? "" : `<p class="note">Please keep the order number. With an account, your orders are also kept in My Account.</p>`}
+  <p class="two3">${me ? `<a class="pill" href="#account" data-totopic="orders">See my order history</a>` : ""}<a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
 }
 $("product").addEventListener("input", e => {
   const t = e.target, id = t.dataset.cq, n = Math.round(+t.value);
@@ -827,12 +833,16 @@ async function placeOrder(v) {
     const had = addrs().map(a => a.id); me = (await api("address", {address: v.address, city: v.city, postal: v.postal})).me;
     draft.addr = addrs().find(a => !had.includes(a.id)).id; delete draft.address; delete draft.city; delete draft.postal;
   } catch {}
-  if (!me) { draft.ready = true; keepDraft(); return goTo("#checkout/placed"); }
+  if (!SHOP.accounts) throw new Error(`Online orders are not open yet. Please call us on ${SHOP.phone}.`);
   keepLogin(); drawWho();
   let order;
-  try { ({order} = await api("order", {no: draft.no, items: Object.entries(cart.items).map(([id, q]) => ({id, name: byId[id].name, price: byId[id].price, q})), asks: cart.asks, fee: fee(), way: way(), name: v.name, phone: v.phone, address: way() === "pickup" ? "" : place()})); }
-  catch (x) { keepDraft(); drawDetails(); throw x; }
-  draft = {done: order}; keepDraft(); orders = orders && [order, ...orders.filter(o => o.no !== order.no)];
+  try { ({order} = await api(me ? "order" : "guest-order", {no: draft.no, items: Object.entries(cart.items).map(([id, q]) => ({id, name: byId[id].name, price: byId[id].price, q})), asks: cart.asks, fee: fee(), way: way(), name: v.name, phone: v.phone, address: way() === "pickup" ? "" : place()})); }
+  catch (x) {
+    keepDraft();
+    if (x.status === 409) { await getShop(); goTo("#checkout"); drawCheck(); toast(x.message, 8000); return; }   // a price or the stock changed a moment ago
+    drawDetails(); throw x.status ? x : new Error(`We cannot reach the shop right now, so your order was not sent. Please try again, or call us on ${SHOP.phone}.`);
+  }
+  toast("", 0); draft = {done: order}; keepDraft(); orders = orders && [order, ...orders.filter(o => o.no !== order.no)];
   goTo("#checkout/placed"); cart = {items: {}, asks: []}; save();
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-coin]")) { backTo = "#checkout/details"; mode = "in"; location.hash = "#account"; } });
@@ -879,7 +889,7 @@ $("contact").innerHTML = `<div class="cols">
     <p class="social">${Object.entries(ICON).filter(([k]) => SHOP.social[k] || SHOP.preview).map(([k, [name, d]]) => { const i = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return SHOP.social[k] ? `<a href="${esc(SHOP.social[k])}" target="_blank" rel="noopener" aria-label="${name}">${i}</a>` : `<span title="${name} link not added yet">${i}</span>`; }).join("")}</p></section>
   <section><h2>Store Location</h2><p>${esc(SHOP.address || "Our shop address will be added here soon.")}</p>${mapLink}</section>
   <nav aria-label="Quick links"><h2>Quick Links</h2><a href="#shop">Shop</a><a href="#checkout">Checkout</a><button type="button" data-go="signIn">My Account</button><button type="button" data-policy="privacy">Privacy Policy</button><button type="button" data-policy="returns">Return Policy</button><button type="button" data-policy="terms">Terms and Conditions</button></nav></div>
-  <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}</p>
+  <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices are samples. We confirm the real price before you pay.</small>" : ""}</p>
   ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
   <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;
 
@@ -899,8 +909,8 @@ function shopChanged(d, known) {
   else if (byId[shown]) { const q = $("pq") && $("pq").value; drawProduct(shown); if (q && $("pq")) $("pq").value = cap(shown, +q); }
   else if (shown === "@account" && me) { drawFavs(); drawOrders(); }
   else if (shown === "@edit" && me) drawEdit();
-  else if (shown === "@checkout") drawCheck();
-  else if ($("orderForm")) tooMany() || !hasOrder() ? drawCheck() : fitDetails();
+  else if ($("orderForm") && hasOrder() && !tooMany()) fitDetails();   // keeps what the customer typed
+  else if (isCheckout()) drawCheckout();
 }
 let asking = false;
 async function getShop() {
