@@ -65,6 +65,16 @@ def upgrade(db):
         except BaseException:
             db.execute("ROLLBACK")
             raise
+    # Version 3: when each step of an order was done, and the tracking number. The staff office writes it (JSON).
+    if db.execute("PRAGMA user_version").fetchone()[0] < 3:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("ALTER TABLE orders ADD COLUMN steps TEXT NOT NULL DEFAULT '{}'")
+            db.execute("PRAGMA user_version=3")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
 
 class Problem(Exception):
@@ -463,7 +473,7 @@ def place_order(db, d, ip, u):
         raise Problem("Your order history is full. Please contact the shop.")
     for _ in range(20):
         # the same order sent twice (a slow line) is kept once. A number that is in use for anything else is never written over.
-        db.execute("INSERT INTO orders VALUES(?,?,?,?,'new',?) ON CONFLICT(no) DO NOTHING", (no, who, int(time.time()), total, body))
+        db.execute("INSERT INTO orders(no,user,created,total,status,body) VALUES(?,?,?,?,'new',?) ON CONFLICT(no) DO NOTHING", (no, who, int(time.time()), total, body))
         row = db.execute("SELECT * FROM orders WHERE no=? AND user IS ? AND body=?", (no, who, body)).fetchone()
         if row:
             return {"order": order_of(row)}
@@ -472,7 +482,7 @@ def place_order(db, d, ip, u):
 
 
 def order_of(r):
-    return {"no": r["no"], "date": r["created"], "total": r["total"], "status": r["status"], **json.loads(r["body"])}
+    return {"no": r["no"], "date": r["created"], "total": r["total"], "status": r["status"], "steps": json.loads(r["steps"]), **json.loads(r["body"])}
 
 
 def list_orders(db, d, ip, u):

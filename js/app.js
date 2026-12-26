@@ -550,6 +550,7 @@ function drawMine() {
   ${isNew ? `<div class="ok ready" role="status"><i>${TICK}</i><p><b>Your account is ready.</b> You are registered and signed in as ${esc(me.email)}. Next time, sign in with this email.${me.phone && addrs().length ? "" : ` Now add your phone number and address, so we can deliver to you.`}</p></div>` : ""}
   <ul class="state">${step(true, "Registered", me.since ? `Since ${day(me.since)}` : "Your account is active")}${step(!!me.phone, "Phone number", me.phone ? "Saved" : "Not added yet")}${step(addrs().length > 0, "Delivery address", addrs().length ? "Saved" : "Not added yet")}</ul>
   <div class="topics">${Object.entries(TOPICS).map(([k, [t, icon]]) => `<section class="topic"><h2><button type="button" data-topic="${k}" aria-expanded="false" aria-controls="tb-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${t}<small id="ts-${k}"></small></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button></h2><div class="tb" id="tb-${k}" hidden></div></section>`).join("")}</div>
+  <section class="always" id="now" aria-labelledby="hn" hidden><h2 id="hn">Current orders</h2><div id="onow" class="hist"></div></section>
   <section class="always" id="orders" aria-labelledby="ho"><h2 id="ho">Order history</h2><div id="olist"></div></section>
   <section class="always" aria-labelledby="hf"><h2 id="hf">Your favourites</h2><div class="grid" id="favgrid"></div></section>
   <details class="bye"><summary>Delete my account</summary><p>This removes your details, addresses, order history, cart and favourites from our server. It cannot be undone.</p><p class="err" id="err3" role="alert" hidden></p><form id="delForm">${me.password ? passField("delpass", "Your password", "current-password") : ""}<button class="pill danger" type="submit">Delete my account</button></form></details></div>`;
@@ -576,16 +577,32 @@ const BODY = {
   password: () => `<p class="sub">${me.password ? "Your other devices will be signed out." : "You sign in with Google. A password lets you use your email too."}</p><p class="err" id="err2" role="alert" hidden></p>
     <form id="passForm" class="slim"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden>${me.password ? passField("old", "Password now", "current-password") : ""}${passField("password", "New password, 8 characters or more", "new-password")}<div class="btns"><button class="pill solid" type="submit">Save password</button></div></form>`
 };
-const drawOrders = () => { $("olist").innerHTML = ordersError ? `<p class="err">${esc(ordersError)}</p><button class="pill" type="button" data-again>Try again</button>` : !orders ? `<p class="sub">Loading your orders...</p>`
-  : orders.length ? `<div class="hist">${orders.map(orderRow).join("")}</div>` : `<p class="sub">You have no orders yet. When you place an order, it is kept here.</p>`; };
+const drawOrders = () => { const open = (orders || []).filter(isOpen), old = (orders || []).filter(o => !isOpen(o)); $("now").hidden = !open.length; $("onow").innerHTML = open.map(orderRow).join(""); $("olist").innerHTML = ordersError ? `<p class="err">${esc(ordersError)}</p><button class="pill" type="button" data-again>Try again</button>` : !orders ? `<p class="sub">Loading your orders...</p>`
+  : old.length ? `<div class="hist">${old.map(orderRow).join("")}</div>` : `<p class="sub">${open.length ? "Your order comes here when it is finished." : "You have no orders yet. When you place an order, it is kept here."}</p>`; };
+
+/* an order that is not finished stays in "Current orders", with the steps the shop has done. The staff office changes the status. */
+const LEVEL = {new: 0, confirmed: 0, paid: 1, packed: 2}, isOpen = o => o.status in LEVEL;
+const LAST = {courier: "Given to the courier", ride: "Picked up by the rider"};      // store pickup has no such step
+function track(o) {
+  const at = LEVEL[o.status], done = o.steps || {}, bank = [["Bank", SHOP.bank.bank], ["Branch", SHOP.bank.branch], ["Account name", SHOP.bank.name], ["Account number", SHOP.bank.number]].filter(x => x[1]);
+  const list = [["Order placed", o.date], ["Payment confirmed", done.paid], [o.way === "pickup" ? "Ready to collect" : "Package packed", done.packed], ...(LAST[o.way] ? [[LAST[o.way]]] : [])];
+  const say = at === 0 ? ["Waiting for your payment", `We check your order and call you first. Then pay by bank transfer and write the order number ${o.no} with it.`]
+    : at === 1 ? ["Your payment is confirmed", "We are packing your order now."]
+    : o.way === "pickup" ? ["Your package is ready", `You can collect it from ${SHOP.address ? esc(SHOP.address) : "our shop"}.`]
+    : o.way === "ride" ? ["Your package is packed", "It is waiting for the PickMe or Uber rider."] : ["Your package is packed", "It is waiting for the courier. You get the tracking number here."];
+  return `<div class="trk"><ol>${list.map(([t, d], i) => `<li class="${i <= at ? "good" : i === at + 1 ? "wait" : ""}"${i === at + 1 ? ` aria-current="step"` : ""}><i>${i <= at ? TICK : i + 1}</i><span><b>${t}</b><small>${i <= at && d ? day(d) : i === at + 1 ? "Waiting" : ""}</small></span></li>`).join("")}</ol>
+  <p class="ok"><b>${say[0]}.</b> ${say[1]}</p>${at === 0 && bank.length ? `<dl class="sums">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}</div>`;
+}
 
 /* order history. The pictures of one order are shown together, like a group of photos in WhatsApp: at most 4, then +N */
 const thing = i => byId[i.id] ? pic(byId[i.id]) : `<span class="no">?</span>`;
 const mosaic = o => { const l = [...o.items.map(thing), ...o.asks.map(() => `<span class="no">?</span>`)], n = l.length; return `<span class="mos m${Math.min(4, n)}" aria-hidden="true">${l.slice(0, 4).map((p, i) => `<i>${p}${i === 3 && n > 4 ? `<b>+${n - 3}</b>` : ""}</i>`).join("")}</span>`; };
 const STATUS = {test: "Test order", new: "Received", confirmed: "Confirmed", paid: "Paid", sent: "Sent", done: "Done", cancelled: "Cancelled"};
+const statusOf = o => o.status === "sent" ? {courier: "Sent by courier", ride: "Picked up by the rider", pickup: "Collected"}[o.way] || "Sent" : STATUS[o.status] || esc(o.status);
+const parcel = o => o.status === "sent" && o.steps?.track ? `<small>${o.way === "ride" ? "Rider or vehicle" : "Tracking number"}: <b>${esc(o.steps.track)}</b>${o.steps.by ? ` (${esc(o.steps.by)})` : ""}</small>` : "";
 function orderRow(o) {
   const on = o.no === openOrder, n = o.items.length + o.asks.length;
-  return `<article class="ord"><button type="button" class="oh" data-order="${o.no}" aria-expanded="${on}">${mosaic(o)}<span class="ot"><b>${o.no}</b><small>${day(o.date)} · ${plural(n, "item")}</small><em class="tag">${STATUS[o.status] || esc(o.status)}</em></span><strong>${orderTotal(o)}</strong><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>${on ? orderBody(o) : ""}</article>`;
+  return `<article class="ord${isOpen(o) ? " open" : ""}"><button type="button" class="oh" data-order="${o.no}" aria-expanded="${on}">${mosaic(o)}<span class="ot"><b>${o.no}</b><small>${day(o.date)} · ${plural(n, "item")}</small>${isOpen(o) ? "" : `<em class="tag">${statusOf(o)}</em>${parcel(o)}`}</span><strong>${orderTotal(o)}</strong><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>${isOpen(o) ? track(o) : ""}${on ? orderBody(o) : ""}</article>`;
 }
 const orderTotal = o => o.items.length ? rs(o.total) : "To be confirmed";
 function orderBody(o) {
@@ -593,17 +610,21 @@ function orderBody(o) {
   return `<div class="ob"><ul class="ol old">${o.items.map(i => `<li>${thing(i)}<div class="nn">${byId[i.id] ? `<a class="nm" href="#p/${i.id}">${esc(i.name)}</a>` : `<span class="nm">${esc(i.name)}</span>`}<small>${i.q} × ${rs(i.price)}</small></div><b class="lt">${rs(i.price * i.q)}</b></li>`).join("")}${o.asks.map(a => `<li><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div></li>`).join("")}</ul>
   <dl class="sums">${row("Components price", rs(o.items.reduce((s, i) => s + i.price * i.q, 0)))}${row(o.way === "courier" ? "Courier fee" : w[0], o.way === "courier" ? (!o.items.length ? "To be confirmed" : o.fee ? rs(o.fee) : "Free") : o.way === "ride" ? "Pay the driver" : "Free")}<div class="all"><dt>Total price</dt><dd>${orderTotal(o)}</dd></div></dl>
   <dl class="sums">${row("Ordered on", day(o.date, true))}${row("Name", esc(o.name))}${row("Phone number", esc(o.phone))}${o.way === "pickup" ? "" : row("Address", esc(o.address))}${row("Payment", "Bank transfer")}${row("Package", w[0])}</dl>
-  <div class="btns"><button class="pill solid" type="button" data-reorder="${o.no}">Reorder</button><button class="pill" type="button" data-editorder="${o.no}">Edit order</button></div><p class="note">Reorder buys the same things again. Edit order makes a new order that you can change first. This order stays as it is.</p></div>`;
+  ${isOpen(o) ? `<p class="note">Do you want to change something? Call us on <a href="${$("tel").href}">${esc(SHOP.phone)}</a>.</p></div>` : `<div class="btns"><button class="pill solid" type="button" data-reorder="${o.no}">Reorder</button><button class="pill" type="button" data-editorder="${o.no}">Edit order</button></div><p class="note">Reorder buys the same things again. Edit order makes a new order that you can change first. This order stays as it is.</p></div>`}`;
 }
-async function loadOrders() {
+async function loadOrders(quiet) {      // quiet: only look for news
   if (!login) return; const token = login;
-  try { const l = (await api("orders", {})).orders; if (token !== login) return; orders = l; ordersError = ""; }
-  catch (e) { if (token !== login) return; if (e.status === 401) return signedOut(false); ordersError = e.message; }
+  try { const l = (await api("orders", {})).orders; if (token !== login) return; if (quiet && JSON.stringify(l) === JSON.stringify(orders)) return; orders = l; ordersError = ""; }
+  catch (e) { if (token !== login) return; if (e.status === 401) return signedOut(false); if (quiet) return; ordersError = e.message; }
   if ($("olist")) { drawOrders(); toOrders(); }
 }
 
-/* "See my order history" goes straight to that part of the page */
-function toOrders() { if (wantTopic === "orders" && orders && $("orders")) { wantTopic = null; $("orders").scrollIntoView({behavior: "instant"}); } }
+const news = () => { if (shown === "@account" && me && orders && !document.hidden) loadOrders(true); };
+setInterval(() => { if (orders && orders.some(isOpen)) news(); }, 45e3);
+document.addEventListener("visibilitychange", news);
+
+/* "See my order" goes straight to that part of the page */
+function toOrders() { if ((wantTopic === "orders" || wantTopic === "now") && orders && $("orders")) { const to = wantTopic === "now" && !$("now").hidden ? "now" : "orders"; wantTopic = null; $(to).scrollIntoView({behavior: "instant"}); } }
 
 /* an old order as something to buy now: today's products and prices */
 function again(o) {
@@ -814,7 +835,7 @@ function drawPlaced() {
   <p class="ok">We check it and call you on ${esc(o.phone)}. <b>Please pay only after we confirm.</b>${SHOP.preview ? " This is still a test site and the prices are samples, so we tell you the real price first." : ""} Questions? Call us on ${call}.</p>
   <dl class="sums plain">${row("Order number", o.no)}${row("Total price", orderTotal(o))}${row("Name", esc(o.name))}${row("Phone number", esc(o.phone))}${o.way === "pickup" ? "" : row("Address", esc(o.address))}${row("Payment", "Bank transfer")}${row("Package", WAYS[o.way][0])}</dl>
   ${me ? "" : `<p class="note">Please keep the order number. With an account, your orders are also kept in My Account.</p>`}
-  <p class="two3">${me ? `<a class="pill" href="#account" data-totopic="orders">See my order history</a>` : ""}<a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
+  <p class="two3">${me ? `<a class="pill" href="#account" data-totopic="now">See my order</a>` : ""}<a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
 }
 $("product").addEventListener("input", e => {
   const t = e.target, id = t.dataset.cq, n = Math.round(+t.value);
