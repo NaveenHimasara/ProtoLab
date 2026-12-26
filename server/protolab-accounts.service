@@ -6,7 +6,9 @@ Wants=network-online.target
 [Service]
 ExecStart=/usr/bin/python3 -I /opt/protolab/accounts.py
 EnvironmentFile=/etc/protolab.env
-Environment=PORT=8101 DATA_DIR=/var/lib/protolab
+Environment=PORT=8101 DATA_DIR=/var/lib/protolab SHOP_DIR=/var/lib/protolab-staff/public
+# This server is open to the internet: it can read the shop's public files, but never the ERP or the staff sign-ins.
+InaccessiblePaths=-/var/lib/protolab-staff/erp -/var/lib/protolab-staff/staff.db -/var/lib/protolab-staff/backups
 User=protolab
 StateDirectory=protolab
 StateDirectoryMode=0700

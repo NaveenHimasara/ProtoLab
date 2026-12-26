@@ -104,7 +104,7 @@ dialog{border:0;padding:0;color:inherit;background:#fff}dialog::backdrop{backgro
 .peek .dt{padding:22px}.slim .dgrid{grid-template-columns:1fr}.slim .big img{max-height:200px;width:auto}
 
 /* product page */
-.crumbs{display:flex;width:fit-content;max-width:100%;height:auto;min-height:40px;padding:7px 20px;margin-bottom:22px;flex-wrap:wrap;justify-content:start;white-space:normal;line-height:1.3}.crumbs>*{color:var(--soft);text-decoration:none}.crumbs>*+*:before{content:"|";margin:0 9px;color:#a9bfb3}.crumbs a:hover,.crumbs button:hover{color:var(--link);text-decoration:underline}.crumbs span{color:var(--ink)}
+.crumbs{display:flex;width:fit-content;max-width:100%;height:auto;min-height:40px;padding:7px 20px;margin-bottom:22px;flex-wrap:wrap;justify-content:start;white-space:normal;line-height:1.3}.crumbs>*{color:var(--soft);text-decoration:none}.crumbs>*+*:before{content:"\200b|";margin:0 9px;color:#a9bfb3}.crumbs a:hover,.crumbs button:hover{color:var(--link);text-decoration:underline}.crumbs span{color:var(--ink)}
 .top2{display:grid;grid-template-columns:minmax(0,440fr) minmax(0,800fr);gap:clamp(24px,3.6cqi,56px);align-items:start}
 .shot{border:2px solid var(--green);border-radius:36px;aspect-ratio:1;max-height:540px;width:100%;display:grid;place-items:center;padding:16px;overflow:hidden}.shot img{width:100%;height:100%;object-fit:contain;min-height:0}
 .buybox h1{font-size:clamp(1.6rem,2.5cqi,2.3rem);margin:8px 0 18px;padding-bottom:18px;border-bottom:2px solid var(--line);max-width:26em}
@@ -218,3 +218,15 @@ svg.chev,.topic h2 svg.chev{width:18px;stroke-width:2.200;transition:transform .
   .topic{border-radius:24px}.topic h2 button{padding:14px 16px;gap:13px}.topic h2 span{font-size:1.16rem}.topic h2 svg{width:24px}.tb{padding:4px 14px 20px}.box{padding:14px 16px}.box dl{flex-direction:column}
   .always{margin-top:34px}.oh{column-gap:14px;padding:10px 14px 10px 10px}.ob{padding:2px 14px 18px}.ol.old li{grid-template-columns:52px minmax(0,1fr) auto}.ol.old .nn{grid-row:span 2}.ol.old .lt{grid-row:1/3}.btns .pill{flex:1}.btns.wide .pill{flex:1 1 100%}
 }
+
+/* ---------- categories: the list under the mouse, category pages, stock signs ---------- */
+.cat{position:relative;display:flex}.cats .pill:hover{background:var(--ice);color:var(--ink)}.cats .pill[aria-current],.subs .pill[aria-current]{background:var(--green);color:#fff}.cats .pill[aria-current]{font-weight:600}
+.menu{position:absolute;z-index:6;top:100%;left:50%;transform:translateX(-50%);padding-top:12px;animation:menu .14s ease-out}@keyframes menu{from{opacity:0}}
+.menu:before{content:"";position:absolute;top:5px;left:calc(50% + var(--tip,0px) - 8px);width:16px;height:16px;background:#fff;border:2px solid var(--green);border-width:2px 0 0 2px;border-radius:4px 0 0;transform:rotate(45deg);z-index:1}
+.menu ul{list-style:none;background:#fff;border:2px solid var(--green);border-radius:22px;padding:9px;min-width:210px;box-shadow:0 14px 34px #06281b2e}.menu li{position:relative}
+.menu a{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:38px;padding:6px 14px;border-radius:13px;text-decoration:none;white-space:nowrap}.menu a:hover,.menu li:hover>a,.menu a:focus-visible{background:var(--ice);color:var(--link)}.menu a[aria-current]{color:var(--link);font-weight:600}.menu svg{width:13px;stroke-width:2.400}
+.menu ul ul{display:none;position:absolute;left:calc(100% + 2px);top:-11px}.menu.left ul ul{left:auto;right:calc(100% + 2px)}.menu li:hover>ul,.menu li:focus-within>ul{display:block}
+.subs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 30px}.subs .pill{height:38px;padding:0 16px;border-width:1.500px;border-color:var(--line);gap:7px}.subs .pill:hover{border-color:var(--green)}.subs small{font-size:.86rem}.subs [aria-current] small{color:#c6dcd1}.catgrid{min-height:260px;margin-bottom:20px;align-content:start}
+.st{font-size:.88rem;font-weight:600;margin-top:3px}.st.in{color:#14804f}.st.out,.bad{color:#b3261e}.bad{font-weight:600}.nn .bad{color:#b3261e}.st.in:before,.st.out:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}.buy .st{letter-spacing:0}
+.stock .wait{color:var(--soft)}.sku{color:var(--soft);font-size:.92rem;margin-top:3px}.grid h3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@container(max-width:596px){.cat{flex:auto}.cats .cat .pill{width:100%}.subs{gap:8px;margin-bottom:22px}.subs .pill{padding:0 12px;font-size:.92rem;height:40px}}

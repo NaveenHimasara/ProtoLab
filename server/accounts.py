@@ -1,16 +1,18 @@
 """ProtoLab customer accounts: sign-in, saved details and addresses, shared cart, favourites and order history.
+It also hands out the products of the shop (GET shop, picture/...): files that the staff office (ERP) writes for customers.
 
 Only the Python standard library and one SQLite file. It listens on 127.0.0.1;
 Tailscale Funnel gives it its public https address. Settings come from environment
 variables (see protolab.env.example).
 """
-import base64, hashlib, hmac, json, os, re, secrets, smtplib, sqlite3, sys, threading, time, urllib.request
+import base64, gzip, hashlib, hmac, json, os, re, secrets, smtplib, sqlite3, sys, threading, time, urllib.request
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ENV = os.environ.get
 PORT = int(ENV("PORT", "8101"))
 DATA = ENV("DATA_DIR", "data")
+SHOP = ENV("SHOP_DIR", "")      # the public folder of the staff office. Empty: no live products.
 SHOP_URL = ENV("SHOP_URL", "https://naveenhimasara.github.io/ProtoLab/")
 ORIGINS = set(ENV("ORIGINS", "https://naveenhimasara.github.io").split(","))
 GOOGLE_ID = ENV("GOOGLE_CLIENT_ID", "")
@@ -478,7 +480,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.name() == "config":
             return self.answer(200, {"google": GOOGLE_ID, "reset": bool(SMTP_USER)})
+        picture = re.search(r"/picture/([0-9a-f]{40})\.(webp|jpg|png)$", self.path)
+        try:
+            if self.name() == "shop" and SHOP:
+                with open(os.path.join(SHOP, "shop.json.gz"), "rb") as f:
+                    body = f.read()
+                if "gzip" not in self.headers.get("Accept-Encoding", ""):
+                    return self.file(gzip.decompress(body), "application/json", "no-cache")
+                return self.file(body, "application/json", "no-cache", "gzip")
+            if picture and SHOP:
+                with open(os.path.join(SHOP, "pictures", picture[1] + "." + picture[2]), "rb") as f:
+                    return self.file(f.read(), "image/" + picture[2].replace("jpg", "jpeg"), "public, max-age=31536000, immutable")
+        except OSError:
+            pass
         self.answer(404, {"error": "Not found"})
+
+    def file(self, body, kind, keep, packed=""):
+        """A public file. "no-cache" means: ask each time, and get a short 304 when nothing changed."""
+        tag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+        same = self.headers.get("If-None-Match") == tag
+        self.send_response(304 if same else 200)
+        if self.headers.get("Origin") in ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+        for k, v in (("Vary", "Origin, Accept-Encoding"), ("ETag", tag), ("Cache-Control", keep), ("X-Content-Type-Options", "nosniff"), ("Content-Type", kind), ("Content-Encoding", packed)):
+            if v:
+                self.send_header(k, v)
+        if not same:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not same:
+            self.wfile.write(body)
 
     def do_POST(self):
         db = None
