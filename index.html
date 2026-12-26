@@ -3,106 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ProtoLab | Electronics parts for what you are building</title>
-<meta name="description" content="Boards, sensors, motors, power modules and tools. Set a budget and see which projects it covers.">
-<meta name="theme-color" content="#8cc8df">
+<title>ProtoLab | Electronic components and modules</title>
+<meta name="description" content="Microcontrollers, sensors, motors, modules, semiconductors and tools, sold one by one. Paste your BOM to get the price.">
+<!-- Test stage: remove the next line when the shop opens -->
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#e6f8fb">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/league-spartan.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<a class="skip" href="#shop">Skip to the shop</a>
+<a class="skip" href="#shop">Skip to the products</a>
 
-<header class="top">
-  <a class="logo" href="#top" aria-label="ProtoLab home">
-    <svg viewBox="0 0 44 24" aria-hidden="true"><path d="M0 12h44" stroke="#0f2430" stroke-width="2.5"/><rect x="7" y="3" width="30" height="18" rx="7" fill="#0f2430"/><path d="M14 3v18" stroke="#d42a2a" stroke-width="4"/><path d="M21.5 3v18" stroke="#f5cf1d" stroke-width="4"/><path d="M29 3v18" stroke="#8cc8df" stroke-width="4"/></svg>
-    <span>ProtoLab</span>
-  </a>
-  <nav aria-label="Main">
-    <a href="#shop">Shop</a><a href="#projects">Projects</a><a href="#list">Paste a list</a><a href="#order">Ordering</a>
-  </nav>
-  <label class="search"><span class="vh">Search parts</span>
-    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
-    <input id="q" type="search" placeholder="Search parts" autocomplete="off">
-  </label>
-  <button class="cartbtn" id="openCart" type="button">Cart <b id="cartCount">0</b></button>
+<header id="top">
+  <div class="info">
+    <p class="hours"><span class="vh">Business hours: </span><span id="hours"></span></p>
+    <a id="mail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 5l9 8 9-8M3 19l7-8M21 19l-7-8"/></svg><span></span></a>
+    <a id="tel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l4-1 3 6-3 2c1 3 3 5 6 6l2-3 6 3-1 4c-1 2-3 2-5 2C9 21 3 14 2 7c0-2 0-3 2-4z"/></svg><span></span></a>
+    <a id="map" href="#contact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22S5 14.500 5 9a7 7 0 0 1 14 0c0 5.500-7 13-7 13z"/><circle cx="12" cy="9" r="2.600"/></svg><span>Store Location</span></a>
+  </div>
+
+  <div class="bar">
+    <a class="logo" href="#top" aria-label="ProtoLab home"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#111"/><path d="M11 20V8h6a5 5 0 0 1 0 10h-6" fill="none" stroke="#fff" stroke-width="3.400" stroke-linejoin="round"/><circle cx="11" cy="23.500" r="2.600" fill="none" stroke="#3bcce5" stroke-width="2.400"/></svg>ProtoLab</a>
+    <form class="search" id="searchForm" role="search">
+      <label class="vh" for="q">Search for products or paste your item list</label>
+      <input class="pill" id="q" type="search" placeholder="Search for products or paste your item list" autocomplete="off">
+      <button class="pill go" type="submit" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.500"/><path d="M15 15l6.500 6.500"/></svg></button>
+      <div class="sugg" id="sugg" hidden></div>
+    </form>
+    <button class="cart" id="openCart" type="button"><span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.500 3H5l3 12h11l2.500-9H6M7 9h14M7.500 12h12.500M11 6v9M16 6v9M8 15l-1 3h12"/><circle cx="9" cy="20.500" r="1.400"/><circle cx="17.500" cy="20.500" r="1.400"/></svg>Cart</span><b class="pill" id="cartCount">0</b></button>
+    <button class="pill sign" id="signIn" type="button">Sign In</button>
+  </div>
+
+  <nav class="cats" id="cats" aria-label="Categories"></nav>
 </header>
 
-<main id="top">
-  <section class="hero" aria-labelledby="h1">
-    <div class="wrap herotext">
-      <h1 id="h1">Set your budget. <br>See what you can build.</h1>
-      <p>ProtoLab sells boards, sensors, motors and tools. Change the bands and the resistor becomes your budget.</p>
-    </div>
-    <div class="bench">
-      <div class="lead"></div>
-      <div class="resistor" id="resistor">
-        <svg class="body" viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true">
-          <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9b98a"/><stop offset=".22" stop-color="#f6e3c3"/><stop offset=".6" stop-color="#e2c598"/><stop offset="1" stop-color="#a98453"/></linearGradient></defs>
-          <path fill="url(#g)" d="M60 0H170C225 0 225 26 280 26H720C775 26 775 0 830 0H940Q1000 0 1000 70V170Q1000 240 940 240H830C775 240 775 214 720 214H280C225 214 225 240 170 240H60Q0 240 0 170V70Q0 0 60 0Z"/>
-        </svg>
-        <div id="bands"></div>
+<main>
+  <div class="hero">
+    <section class="panel bom" aria-labelledby="hb">
+      <div class="bomtop">
+        <div>
+          <h1 id="hb">Add your item list or BOM to order directly or get the price</h1>
+          <p>You can add the item list or BOM as a text message or an Excel sheet. Then you get the price list fast.</p>
+        </div>
+        <ol>
+          <li><i>1</i><span>Paste or add item list</span></li>
+          <li><i>2</i><span>Select Search button</span></li>
+          <li><i>3</i><span>Check the price list</span></li>
+          <li><i>4</i><span>Change quantities</span></li>
+          <li><i>5</i><span>Add Order button</span></li>
+        </ol>
       </div>
-    </div>
-    <div class="wrap">
-      <h2 class="fits" id="fits" aria-live="polite"></h2>
-      <div class="builds" id="builds"></div>
-    </div>
-  </section>
-
-  <section class="wrap sec" id="shop" aria-labelledby="hs">
-    <div class="sechead">
-      <h2 id="hs">Shop</h2>
-      <p>Every price tag is a resistor too. Read the bands left to right: the digits, then how many zeros. The gold band ends the price.</p>
-      <ol class="key" id="key" aria-label="Resistor colour code"></ol>
-    </div>
-    <div class="tools">
-      <div class="cats" id="cats" role="group" aria-label="Category"></div>
-      <label class="sort">Sort <select id="sort"><option value="">By category</option><option value="lo">Price, low to high</option><option value="hi">Price, high to low</option></select></label>
-    </div>
-    <p class="vh" id="count" aria-live="polite"></p>
-    <div class="grid" id="grid"></div>
-  </section>
-
-  <section class="projects" id="projects" aria-labelledby="hp">
-    <div class="wrap sec">
-      <div class="sechead"><h2 id="hp">Projects</h2><p>The main electronics for each build. Add it all, then remove what you already own.</p></div>
-      <div id="plist"></div>
-    </div>
-  </section>
-
-  <section class="wrap sec split" id="list" aria-labelledby="hl">
-    <div>
-      <h2 id="hl">Paste a parts list</h2>
-      <p>One part per line, with the quantity if you need more than one. We match each line to the shop.</p>
-      <form id="listForm">
-        <label class="vh" for="listText">Parts list</label>
-        <textarea id="listText" rows="7" placeholder="2x sg90 servo&#10;esp32&#10;oled display&#10;jumper wires"></textarea>
-        <button class="btn" type="submit">Find these parts</button>
+      <p class="sheet"><a href="protolab-item-list.xlsx" download>Excel sheet template</a><button type="button" id="pick">Upload Excel sheet</button><input type="file" id="file" accept=".xlsx,.csv,.txt" hidden></p>
+      <form id="bomForm">
+        <label class="vh" for="bomText">BOM or item list</label>
+        <input class="pill" id="bomText" placeholder="Paste your BOM or item list" autocomplete="off">
+        <button class="pill" type="submit">Search</button>
       </form>
-    </div>
-    <div id="listOut" class="listout" aria-live="polite"></div>
-  </section>
+      <p class="eg">Example: Arduino Uno x 1, Ultrasonic Sensor x 2</p>
+    </section>
 
-  <section class="order" id="order" aria-labelledby="ho">
-    <div class="wrap sec">
-      <h2 id="ho">How ordering works</h2>
-      <ol class="steps">
-        <li><h3>Fill the cart</h3><p>Single parts, a full project, or your own list. The cart stays saved on your device.</p></li>
-        <li><h3>Send it to us</h3><p>Checkout writes the order out as a message, with quantities and the total.</p></li>
-        <li><h3>We confirm</h3><p>We reply with stock, delivery cost and how to pay. You pay nothing before that.</p></li>
-      </ol>
-      <dl class="contact" id="contact"></dl>
-    </div>
+    <section class="panel pop" aria-labelledby="hm">
+      <h2 id="hm">Most popular items</h2>
+      <div id="popular"></div>
+    </section>
+  </div>
+
+  <section class="result" id="result" aria-labelledby="hr" hidden></section>
+
+  <ul class="promise">
+    <li><svg viewBox="0 0 48 32" aria-hidden="true"><path d="M12 5h19v20H20M12 25h-1v-4M31 11h8l6 7v7h-3M31 25h3M8 9h11M3 14h12M6 19h8"/><circle cx="16" cy="26" r="3.500"/><circle cx="38" cy="26" r="3.500"/></svg><span>Free delivery<br>for all orders over <b id="free"></b></span></li>
+    <li><i class="uber">Uber</i><i class="pickme">Pick<br>Me</i><span>Get your package from shop to home<br>using PickMe or Uber</span></li>
+    <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 14A12 12 0 0 1 26 9M28 18A12 12 0 0 1 6 23M26 3v6h-6M6 29v-6h6"/></svg><span>5 day return<br>Money back or replacement</span></li>
+    <li><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#3bcce5"/><path d="M3 16h26M16 3c-9 8-9 18 0 26M16 3c9 8 9 18 0 26M5 9.500h22M5 22.500h22"/></svg><span>Worldwide<br>package delivery</span></li>
+    <li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 18v-3a11 11 0 0 1 22 0v3M27 23c0 4-4 6-9 6"/><rect x="2.500" y="16" width="6" height="9" rx="2.500" fill="#3bcce5"/><rect x="23.500" y="16" width="6" height="9" rx="2.500" fill="#3bcce5"/></svg><span>Technical support<br>for our products</span></li>
+  </ul>
+
+  <section id="shop" aria-label="Products">
+    <div class="tabs"><button class="pill" type="button" data-tab="new">New Arrivals</button><button class="pill" type="button" data-tab="restock">Restock</button><h2 id="hs" aria-live="polite"></h2></div>
+    <div class="grid" id="grid"></div>
   </section>
 </main>
 
-<footer class="wrap foot"><span>ProtoLab</span><span id="preview"></span><a href="#top">Back to top</a></footer>
+<footer class="panel" id="contact"></footer>
 
 <dialog id="cart" class="drawer" aria-labelledby="hc"></dialog>
 <dialog id="detail" class="detail" aria-label="Product"></dialog>
+<dialog id="account" class="detail small" aria-labelledby="ha"><div class="dt"><h2 id="ha">Sign in</h2><p>Customer accounts are not open yet. You can order without one: fill the cart and send it to us.</p><button class="pill solid" type="button" data-close>OK</button></div></dialog>
 <div id="toast" role="status"></div>
-
-<script src="js/data.js"></script><script src="js/art.js"></script><script src="js/app.js"></script>
+<script src="js/data.js"></script><script src="js/sheet.js"></script><script src="js/app.js"></script>
 </body>
 </html>

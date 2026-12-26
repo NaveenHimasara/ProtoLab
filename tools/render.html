@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Product shots</title>
+<!-- Makes the pictures in img/. Run with: node tools/render.js -->
+<script src="../js/vendor/three.min.js"></script><script src="../js/data.js"></script><script src="../js/models.js"></script>
+<script>
+const R = new THREE.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: true}); R.setClearColor(0, 0);
+const scene = new THREE.Scene(), sun = MODELS.studio(R, scene), cam = new THREE.PerspectiveCamera(20, 1, .1, 900);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({opacity: .13})); floor.receiveShadow = true; scene.add(floor);
+const TURN = {hcsr04: -.45, dht22: -.5, sg90: .45, mg996r: .45, tt: .55, meter: -.35, oled: -.4, lcd: -.4, pump: .4, chassis: .6, cell: .5, iron: .35, jumpers: .4, breadboard: .5, nema17: .5, resistors: .5};
+function shoot(g, w, h, dir, pad) {
+  scene.add(g); g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2;
+  MODELS.aim(sun, c, r); R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); dir = new THREE.Vector3(...dir).normalize();
+  // move back until every real vertex is inside the frame, then centre
+  const pts = [], v = new THREE.Vector3(); g.traverse(o => { if (o.isMesh) { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i += 3) pts.push(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).clone()); } });
+  let d = r * 6; const t = c.clone();
+  for (let n = 0; n < 12; n++) {
+    cam.position.copy(t).addScaledVector(dir, d); cam.lookAt(t); cam.updateMatrixWorld(); let a = 9, b = -9, e = 9, f = -9;
+    pts.forEach(p => { v.copy(p).project(cam); a = Math.min(a, v.x); b = Math.max(b, v.x); e = Math.min(e, v.y); f = Math.max(f, v.y); });
+    const k = Math.tan(cam.fov * Math.PI / 360) * d; t.addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), (a + b) / 2 * k * cam.aspect).addScaledVector(new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), (e + f) / 2 * k);
+    d *= Math.max((b - a) / 2, (f - e) / 2) / pad;
+  }
+  cam.position.copy(t).addScaledVector(dir, d); cam.lookAt(t); R.render(scene, cam); scene.remove(g); return R.domElement.toDataURL("image/webp", .9);
+}
+/* turn, camera height, how much of the frame it fills */
+const VIEW = {led: [.3, .6, .84], res1: [.5, .6, .8], ecap: [.25, .6, .8], cer: [.35, .6, .8], to92: [.3, .6, .8], to220: [.35, .6, .82], diode: [.5, .6, .8], dip: [.5, .7, .72], dip28: [.5, .7, .84], pot: [.4, .6, .76], tact: [.5, .6, .68], buzzer: [.4, .7, .64], seg7: [.35, .9, .7], batt9v: [.4, .5, .8], lm8uu: [.4, .7, .74], coupler: [.4, .6, .74], a4988: [.5, .72, .76], terminal: [.4, .7, .76], esp32s3: [.78, .95, .9], breadboard: [.5, 1.05, .84], jumpers: [.4, 1.05, .84]};
+function product(id) { const [ry, up, pad] = VIEW[id] || [TURN[id] ?? .5, .72, .84], g = MODELS.make(id); g.rotation.y = ry; return shoot(g, 800, 640, [0, up, 1.2], pad); }
+</script>
