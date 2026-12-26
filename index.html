@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<a class="skip" href="#shop">Skip to the products</a>
+<a class="skip" id="skip" href="#shop">Skip to the products</a>
 
 <header id="top">
   <div class="info">
@@ -40,6 +40,8 @@
 </header>
 
 <main>
+  <article id="product" hidden></article>
+  <div id="home">
   <div class="hero">
     <section class="panel bom" aria-labelledby="hb">
       <div class="bomtop">
@@ -89,6 +91,7 @@
     <div class="tabs"><button class="pill" type="button" data-tab="new">New Arrivals</button><button class="pill" type="button" data-tab="restock">Restock</button><h2 id="hs" aria-live="polite"></h2></div>
     <div class="grid" id="grid"></div>
   </section>
+  </div>
 </main>
 
 <footer class="panel" id="contact"></footer>
@@ -98,6 +101,6 @@
 <dialog id="account" class="detail small" aria-labelledby="ha"><div class="dt"><h2 id="ha">Sign in</h2><p>Customer accounts are not open yet. You can order without one: fill the cart and send it to us.</p><button class="pill solid" type="button" data-close>OK</button></div></dialog>
 <dialog id="policy" class="detail small" aria-labelledby="hpol"></dialog>
 <div id="toast" role="status"></div>
-<script src="js/data.js"></script><script src="js/sheet.js"></script><script src="js/app.js"></script>
+<script src="js/data.js"></script><script src="js/details.js"></script><script src="js/sheet.js"></script><script src="js/app.js"></script>
 </body>
 </html>

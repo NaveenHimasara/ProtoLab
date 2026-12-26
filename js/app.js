@@ -6,6 +6,8 @@ const rs = n => "Rs\u00a0" + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pic = p => `<img src="${esc(p.photo || `img/${p.id}.webp`)}" alt="" width="800" height="640" loading="lazy">`;
 const X = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M17 3L3 17"/></svg>`;
+const EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const eye = (p, off) => `<button class="eye" type="button" data-quick="${p.id}" aria-label="Quick view of ${p.name}"${off ? ` tabindex="-1" aria-hidden="true"` : ""}>${EYE}</button>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /* ---------- matching typed text to products ---------- */
@@ -51,7 +53,7 @@ $("cats").innerHTML = CATEGORIES.map(([k, n]) => `<button class="pill" type="but
 /* ---------- most popular: slide show ---------- */
 {
   const box = $("popular"), n = POPULAR.length;
-  const card = (p, copy) => `<button type="button" data-open="${p.id}"${copy ? ` tabindex="-1" aria-hidden="true"` : ""}><span>${pic(p).replace(' loading="lazy"', "")}</span><b>${p.name}</b><em>${rs(p.price)}</em></button>`;
+  const card = (p, copy) => `<div${copy ? ` aria-hidden="true"` : ""}><a href="#p/${p.id}"${copy ? ` tabindex="-1"` : ""}><span>${pic(p).replace(' loading="lazy"', "")}</span><b>${p.name}</b><em>${rs(p.price)}</em></a>${eye(p, copy)}</div>`;
   // the list is there twice, so the show can run on without a visible jump back
   box.innerHTML = [0, 1].map(copy => POPULAR.map(id => card(byId[id], copy)).join("")).join("");
   $("dots").innerHTML = POPULAR.map((id, i) => `<button type="button" data-slide="${i}" aria-label="Show ${byId[id].name}"></button>`).join("");
@@ -69,11 +71,14 @@ $("cats").innerHTML = CATEGORIES.map(([k, n]) => `<button class="pill" type="but
   const wrap = box.closest(".pop");
   wrap.addEventListener("pointerenter", e => { over = e.pointerType === "mouse"; }); wrap.addEventListener("pointerleave", () => { over = false; });
   let touched = 0; box.addEventListener("touchstart", () => { touched = Date.now(); }, {passive: true});
-  setInterval(() => { if (on && !over && !document.hidden && !document.querySelector("dialog[open]") && !wrap.querySelector(":focus-visible") && Date.now() - touched > 8000) move(1); }, 3500);
+  setInterval(() => { if (on && box.offsetParent && !over && !document.hidden && !document.querySelector("dialog[open]") && !wrap.querySelector(":focus-visible") && Date.now() - touched > 8000) move(1); }, 3500);
   label(); mark();
 }
 
 /* ---------- product grid ---------- */
+const tile = p => `<article><div class="pw"><a class="pic" href="#p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a>${eye(p)}</div>
+    <h3><a href="#p/${p.id}">${p.name}</a></h3><p>${rs(p.price)}</p>
+    <button class="add" type="button" data-add="${p.id}" aria-label="Add ${p.name} to cart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button></article>`;
 let view = {tab: "new"};
 function drawGrid() {
   const {tab, cat, q} = view;
@@ -81,12 +86,10 @@ function drawGrid() {
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === tab));
   document.querySelectorAll("[data-cat]").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === cat));
   $("hs").textContent = q ? `${plural(list.length, "result")} for “${q}”` : cat ? CATEGORIES.find(c => c[0] === cat)[1] : "";
-  $("grid").innerHTML = list.map(p => `<article><button class="pic" type="button" data-open="${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</button>
-    <h3><button type="button" data-open="${p.id}">${p.name}</button></h3><p>${rs(p.price)}</p>
-    <button class="add" type="button" data-add="${p.id}" aria-label="Add ${p.name} to cart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button></article>`).join("")
+  $("grid").innerHTML = list.map(tile).join("")
     || `<div class="empty"><h3>We have no match for “${esc(q)}”</h3><p>Ask for it anyway and we will tell you if we can get it.</p><button class="pill solid" type="button" data-ask="${esc(q)}">Add it to my order as a request</button></div>`;
 }
-const show = (v, go) => { view = v; drawGrid(); if (go) $("shop").scrollIntoView(); };
+const show = (v, go) => { goHome(); view = v; drawGrid(); if (go) $("shop").scrollIntoView(); };
 
 /* ---------- item list / BOM ---------- */
 /* one line of text to {line, q}. "2x sg90", "Arduino Uno x 1", "10 LEDs", "LED 10 pcs" */
@@ -110,7 +113,7 @@ const split = t => t.split(/[,;\n]/).map(s => s.trim()).filter(Boolean).map(pars
 
 let bom = [];
 function match(list) {
-  bom = [];
+  goHome(); bom = [];
   for (const {line, q} of list.slice(0, 200)) {
     let best = null, top = .55;
     for (const p of PRODUCTS) { const s = score(p, line) - (p.pack && !/\b(kit|pack|set|box)s?\b/i.test(line) ? .01 : 0); if (s > top) { top = s; best = p; } }
@@ -126,7 +129,7 @@ const bomSum = () => bom.reduce((s, b) => s + (b.p ? b.p.price * b.q : 0), 0);
 function drawBom() {
   const hit = bom.filter(b => b.p).length;
   $("result").innerHTML = `<div class="rh"><h2 id="hr" tabindex="-1">Your price list</h2><p>${hit} of ${plural(bom.length, "item")} found</p><button class="x" type="button" data-closebom aria-label="Close price list">${X}</button></div>
-  <ul>${bom.map((b, i) => `<li>${b.p ? pic(b.p) : `<span class="no">?</span>`}<div class="n">${b.p ? `<button type="button" data-open="${b.p.id}">${b.p.name}</button>` : esc(b.line)}<small>${b.p ? `You wrote: ${esc(b.line)}` : "Not in the shop. We will check and tell you the price."}</small></div>
+  <ul>${bom.map((b, i) => `<li>${b.p ? pic(b.p) : `<span class="no">?</span>`}<div class="n">${b.p ? `<a href="#p/${b.p.id}">${b.p.name}</a>` : esc(b.line)}<small>${b.p ? `You wrote: ${esc(b.line)}` : "Not in the shop. We will check and tell you the price."}</small></div>
     <span class="u">${b.p ? rs(b.p.price) + " each" : ""}</span>
     <label class="qf"><span class="vh">Quantity of ${esc(b.p ? b.p.name : b.line)}</span><input type="number" min="1" max="9999" value="${b.q}" data-bq="${i}"></label>
     <b class="t" id="bt${i}">${b.p ? rs(b.p.price * b.q) : ""}</b><button class="x" type="button" data-bdel="${i}" aria-label="Remove ${esc(b.p ? b.p.name : b.line)}">${X}</button></li>`).join("")}</ul>
@@ -154,7 +157,7 @@ const closeSugg = () => { $("sugg").hidden = true; };
 $("q").addEventListener("input", () => {
   const q = $("q").value.trim();
   if (!q || /[,;]/.test(q)) return closeSugg();
-  $("sugg").innerHTML = find(q).slice(0, 6).map(p => `<button type="button" data-open="${p.id}">${pic(p)}<span>${p.name}</span><b>${rs(p.price)}</b></button>`).join("") || `<p>No match yet. Press Search to ask us for it.</p>`;
+  $("sugg").innerHTML = find(q).slice(0, 6).map(p => `<a href="#p/${p.id}">${pic(p)}<span>${p.name}</span><b>${rs(p.price)}</b></a>`).join("") || `<p>No match yet. Press Search to ask us for it.</p>`;
   $("sugg").hidden = false;
 });
 $("searchForm").addEventListener("submit", e => {
@@ -193,7 +196,7 @@ const cartPic = p => pic(p).replace(' loading="lazy"', ' decoding="sync"');
 function drawCart() {
   const rows = Object.entries(cart.items), top = $("cart").querySelector(".items")?.scrollTop || 0;
   $("cart").innerHTML = `<div class="dh"><h2 id="hc" tabindex="-1">Cart</h2><button class="x" type="button" data-closecart aria-label="Close cart">${X}</button></div>
-  <ul class="items">${rows.map(([id, q]) => { const n = byId[id].name; return `<li data-row="${id}">${cartPic(byId[id])}<button class="nm" type="button" data-open="${id}">${n}</button><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button>
+  <ul class="items">${rows.map(([id, q]) => { const n = byId[id].name; return `<li data-row="${id}">${cartPic(byId[id])}<a class="nm" href="#p/${id}">${n}</a><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button>
     <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-q="1" data-id="${id}" aria-label="One more ${n}">+</button></div><b class="lt">${rs(byId[id].price * q)}</b></li>`; }).join("")}
     ${cart.asks.map((a, i) => `<li><span class="no">?</span><span class="nm">${esc(a)}</span><button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button><small>Request, price to be confirmed</small></li>`).join("")}
     ${rows.length || cart.asks.length ? "" : `<li class="none">Your cart is empty. Press + on any product to add it here.</li>`}</ul><div class="pay" id="pay"></div>`;
@@ -227,7 +230,7 @@ const root = document.documentElement, cartOpen = () => !$("cart").hidden;
 function setCart(open, focus) {
   if (open !== cartOpen()) {
     // the page changes width, so hold the thing the customer is looking at in its place
-    const mark = scrollY > 40 && [...document.querySelectorAll(".grid article,.result,.promise,.hero>*,.cols>*")].find(el => { const r = el.getBoundingClientRect(); return r.height && r.top >= -r.height / 3; });
+    const mark = scrollY > 40 && [...document.querySelectorAll(".grid article,.result,.promise,.hero>*,.cols>*,.top2>*,.about>*")].find(el => { const r = el.getBoundingClientRect(); return r.height && r.top >= -r.height / 3; });
     const was = mark && mark.getBoundingClientRect().top;
     root.style.overflowAnchor = "none";
     $("cart").hidden = !open; root.classList.toggle("cart-open", open); $("openCart").setAttribute("aria-expanded", open);
@@ -240,26 +243,105 @@ $("openCart").addEventListener("click", () => setCart(!cartOpen(), !cartOpen()))
 $("cart").addEventListener("keydown", e => { if (e.key === "Escape") setCart(false, true); });
 $("signIn").addEventListener("click", () => $("account").showModal());
 
-/* ---------- product detail ---------- */
-function openDetail(id) {
+/* ---------- quick view ---------- */
+/* mouse over the eye: a card beside it that goes away with the mouse. Click or tap: the same card in the middle, until it is closed. */
+const quick = $("detail");
+let peekEye = null, nextEye = null, hoverTimer, leaving = false, quiet = 0;
+function fillQuick(id) {
   const p = byId[id]; closeSugg();
-  $("detail").innerHTML = `<div class="dgrid"><div class="big">${pic(p)}</div><div class="dt"><button class="x" type="button" data-close aria-label="Close">${X}</button>
-    <h2>${p.name}</h2><p class="spec">${p.spec}</p><p>${p.info}</p>
-    <div class="buy"><b>${rs(p.price)}</b><button class="pill solid" type="button" data-add="${id}">Add to cart</button></div>
-    <h3>Often used with</h3><div class="goes">${p.with.map(w => `<button type="button" data-open="${w}">${pic(byId[w])}<span>${byId[w].name}</span><b>${rs(byId[w].price)}</b></button>`).join("")}</div></div></div>`;
-  if (!$("detail").open) $("detail").showModal();
-  $("detail").scrollTop = 0;
+  quick.innerHTML = `<div class="dgrid"><a class="big" href="#p/${id}" tabindex="-1" aria-hidden="true">${pic(p).replace(' loading="lazy"', "")}</a><div class="dt"><button class="x" type="button" data-close aria-label="Close">${X}</button>
+    <h2 tabindex="-1" autofocus>${p.name}</h2><p class="spec">${p.spec}</p><p>${p.info}</p>
+    <div class="buy"><b>${rs(p.price)}</b><button class="pill solid" type="button" data-add="${id}">Add to cart</button></div><a class="more" href="#p/${id}">See full details</a>
+    <h3>Often used with</h3><div class="goes">${p.with.map(w => `<a href="#p/${w}">${pic(byId[w])}<span>${byId[w].name}</span><b>${rs(byId[w].price)}</b></a>`).join("")}</div></div></div>`;
 }
+function closeQuick() {
+  clearTimeout(hoverTimer); leaving = false; nextEye = null;
+  if (quick.open && !peekEye) quiet = Date.now() + 500;
+  if (peekEye) { peekEye = null; quick.classList.remove("peek"); quick.removeAttribute("style"); quick.removeAttribute("open"); } else if (quick.open) quick.close();
+}
+function openQuick(id) { closeQuick(); fillQuick(id); quick.showModal(); quick.scrollTop = 0; }
+function peek(el) {
+  if (peekEye === el || !el.isConnected) return;
+  closeQuick(); fillQuick(el.dataset.quick); peekEye = el;
+  const r = el.getBoundingClientRect(), W = root.clientWidth, H = innerHeight, right = W - r.right - 18, left = r.left - 18;
+  const toRight = right >= 700 || right >= left, w = Math.min(780, Math.max(toRight ? right : left, 320));
+  quick.classList.add("peek"); quick.classList.toggle("slim", w < 540); quick.style.width = w + "px";
+  quick.setAttribute("open", "");   // not show(): that would move the keyboard focus
+  quick.style.left = Math.max(8, toRight ? r.right + 6 : r.left - 6 - w) + "px";
+  quick.style.top = Math.max(10, Math.min(r.top - 90, H - quick.offsetHeight - 10)) + "px"; quick.scrollTop = 0;
+}
+// pointermove, not pointerover: a page that scrolls under a still mouse must not open the card
+document.addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse" || quick.open && !peekEye || Date.now() < quiet) return;
+  const el = e.target.closest("[data-quick]");
+  if (el && el !== peekEye) { if (el !== nextEye) { clearTimeout(hoverTimer); leaving = false; nextEye = el; hoverTimer = setTimeout(peek, 130, el); } }
+  else if (el || e.target.closest("#detail")) { clearTimeout(hoverTimer); leaving = false; nextEye = null; }
+  else if (!leaving) { clearTimeout(hoverTimer); nextEye = null; if (peekEye) { leaving = true; hoverTimer = setTimeout(closeQuick, 220); } }
+}, {passive: true});
+root.addEventListener("pointerleave", () => { if (peekEye) closeQuick(); else { clearTimeout(hoverTimer); nextEye = null; } });
+addEventListener("scroll", () => { if (peekEye) closeQuick(); }, {passive: true});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && peekEye) closeQuick(); });
+
+/* ---------- product page: index.html#p/<id> ---------- */
+let shown = null, homeY = 0, clicked = "";
+const title = document.title;
+function drawProduct(id) {
+  const p = byId[id], d = DETAILS[id] || {text: [p.info], spec: [p.spec]}, name = p.full || p.name, cat = p.cat.split(" ")[0], stock = p.stock ?? SHOP.stock;
+  const line = s => { const i = s.indexOf(": "); return i < 0 ? ["", s] : [s.slice(0, i), s.slice(i + 2)]; };
+  const same = PRODUCTS.filter(o => o.cat.split(" ").some(c => p.cat.split(" ").includes(c))).map(o => o.id);
+  const more = [...new Set([...p.with, ...same, ...p.with.flatMap(w => byId[w].with), ...POPULAR])].filter(i => i !== id).slice(0, 7);
+  $("product").innerHTML = `<nav class="crumbs pill" aria-label="You are here"><a href="#top">Home</a><button type="button" data-cat="${cat}">${CATEGORIES.find(c => c[0] === cat)[1].replace("&", "&amp;")}</button><span aria-current="page">${name}</span></nav>
+  <div class="top2"><div class="shot">${pic(p).replace(' loading="lazy"', "")}</div>
+    <div class="buybox"><h1 id="pn" tabindex="-1">${name}</h1>
+      <p class="price">${rs(p.price)}</p><p class="stock">Status: <b${stock > 0 ? "" : ` class="out"`}>${stock > 0 ? stock + " in stock" : "Out of stock"}</b></p>
+      <div class="qi"><h2>Quick Info</h2><ul>${d.spec.slice(0, 6).map(s => { const [k, v] = line(s); return `<li>${k ? k + ": " : ""}<b>${v}</b></li>`; }).join("")}</ul></div>
+      ${stock > 0 ? `<div class="qrow"><div class="qty"><button type="button" data-pq="-1" aria-label="One less">−</button><input id="pq" type="number" min="1" max="9999" value="1" aria-label="Quantity"><button type="button" data-pq="1" aria-label="One more">+</button></div>
+      <button class="pill solid" type="button" data-addmany="${id}">${document.querySelector("#openCart svg").outerHTML}Add to cart</button></div>` : `<button class="pill solid" type="button" data-ask="${name}">Ask for this item</button>`}</div></div>
+  <div class="about"><section><h2>Description</h2>${d.text.map(t => `<p>${t}</p>`).join("")}</section>
+    <section><h2>Specification</h2><dl>${d.spec.map(s => { const [k, v] = line(s); return `<div><dt>${k}</dt><dd>${v}</dd></div>`; }).join("")}</dl></section></div>
+  <section aria-labelledby="hrel"><h2 id="hrel">Related products</h2><div class="grid">${more.map(i => tile(byId[i])).join("")}</div></section>`;
+}
+const inHash = () => { const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
+function setPage(id) {
+  if (id === shown) return false;
+  closeQuick(); closeSugg();
+  if (!shown) homeY = scrollY;
+  shown = id; $("home").hidden = !!id; $("product").hidden = !id;
+  if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); }
+  document.title = id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
+  return true;
+}
+function goHome() { if (shown) { setPage(null); history.pushState(null, "", "#shop"); } }
+function route() {
+  const id = inHash(), link = clicked; clicked = "";
+  if (!setPage(id)) return;
+  if (id) { scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); }
+  else if (link === "#shop") $("shop").scrollIntoView({behavior: "instant"});
+  else scrollTo({top: link ? 0 : homeY, behavior: "instant"});   // the Back button returns to the same place in the list
+}
+addEventListener("hashchange", route);
+document.addEventListener("click", e => {
+  const a = e.target.closest('a[href^="#"]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const to = a.getAttribute("href");
+  if (to === "#p/" + shown) { closeQuick(); closeSugg(); scrollTo({top: 0}); }
+  if (shown && (to === "#contact" || a.matches(".totop,.skip"))) {
+    e.preventDefault();
+    if (a.id === "skip") $("pn").focus(); else if (to === "#contact") $("contact").scrollIntoView(); else scrollTo({top: 0});
+  } else clicked = to;
+});
+$("product").addEventListener("change", e => { if (e.target.id === "pq") e.target.value = Math.min(9999, Math.max(1, Math.round(+e.target.value) || 1)); });
 
 /* ---------- shared clicks ---------- */
 document.addEventListener("click", async e => {
-  if (e.target.matches("dialog")) return e.target.close();
+  if (e.target.matches("dialog")) return e.target === quick ? closeQuick() : e.target.close();
   const el = e.target.closest("button"); if (!el) return;
   const d = el.dataset;
-  if (d.open) openDetail(d.open);
-  else if (d.add) { add(d.add); save(); if ($("detail").open) $("detail").close(); toast(byId[d.add].name + " added to cart", cartOpen() ? 0 : 2400); if (cartOpen()) flash(d.add); }
+  if (d.quick) openQuick(d.quick);
+  else if (d.pq) $("pq").value = Math.min(9999, Math.max(1, (Math.round(+$("pq").value) || 1) + +d.pq));
+  else if (d.addmany) { const n = +$("pq").value; add(d.addmany, n); save(); toast(`${n} × ${byId[d.addmany].name} added to cart`, cartOpen() ? 0 : 2400); if (cartOpen()) flash(d.addmany); }
+  else if (d.add) { add(d.add); save(); closeQuick(); toast(byId[d.add].name + " added to cart", cartOpen() ? 0 : 2400); if (cartOpen()) flash(d.add); }
   else if (d.tab) show({tab: d.tab});
-  else if (d.cat) show(view.cat === d.cat ? {tab: "new"} : {cat: d.cat}, true);
+  else if (d.cat) show(!shown && view.cat === d.cat ? {tab: "new"} : {cat: d.cat}, true);
   else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your order"); }
   else if (d.bdel) { bom.splice(+d.bdel, 1); if (bom.length) { drawBom(); $("hr").focus(); } else $("result").hidden = true; }
   else if ("closebom" in d) { $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
@@ -274,7 +356,7 @@ document.addEventListener("click", async e => {
   else if (d.go === "openCart") setCart(true, true);
   else if (d.go) $(d.go).click();
   else if (d.policy) { const [t, l] = POLICIES[d.policy]; $("policy").innerHTML = `<div class="dt"><h2 id="hpol">${t}</h2><ul>${l.map(x => `<li>${x}</li>`).join("")}</ul>${SHOP.preview ? "<small>Draft text for the test site.</small>" : ""}<button class="pill solid" type="button" data-close>OK</button></div>`; $("policy").showModal(); }
-  else if ("close" in d) el.closest("dialog").close();
+  else if ("close" in d) { if (el.closest("#detail")) closeQuick(); else el.closest("dialog").close(); }
   else if ("copy" in d) {
     try { await navigator.clipboard.writeText(orderText()); el.textContent = "Copied"; toast("Order copied. Paste it in a message to us", 4000); }
     catch { el.insertAdjacentHTML("beforebegin", `<textarea rows="6" readonly aria-label="Order message">${esc(orderText())}</textarea>`); el.remove(); }
@@ -298,5 +380,5 @@ $("contact").innerHTML = `<div class="cols">
   <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices and stock are samples and orders are not open yet.</small>" : ""}</p>
   ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
   <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;
-drawGrid(); save();
+drawGrid(); save(); route();
 })();
