@@ -1,0 +1,28 @@
+[Unit]
+Description=ProtoLab customer accounts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/protolab/accounts.py
+EnvironmentFile=/etc/protolab.env
+Environment=PORT=8098 DATA_DIR=/var/lib/protolab
+User=protolab
+StateDirectory=protolab
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+MemoryMax=250M
+TasksMax=80
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

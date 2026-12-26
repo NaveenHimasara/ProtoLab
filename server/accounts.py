@@ -1,0 +1,445 @@
+"""ProtoLab customer accounts: sign-in, saved details, shared cart and favourites.
+
+Only the Python standard library and one SQLite file. It listens on 127.0.0.1;
+Tailscale Funnel gives it its public https address. Settings come from environment
+variables (see protolab.env.example).
+"""
+import base64, hashlib, hmac, json, os, re, secrets, smtplib, sqlite3, sys, threading, time, urllib.request
+from email.message import EmailMessage
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ENV = os.environ.get
+PORT = int(ENV("PORT", "8098"))
+DATA = ENV("DATA_DIR", "data")
+SHOP_URL = ENV("SHOP_URL", "https://naveenhimasara.github.io/ProtoLab/")
+ORIGINS = set(ENV("ORIGINS", "https://naveenhimasara.github.io").split(","))
+GOOGLE_ID = ENV("GOOGLE_CLIENT_ID", "")
+SMTP_USER, SMTP_PASS = ENV("SMTP_USER", ""), ENV("SMTP_PASS", "").replace(" ", "")
+SMTP_HOST, SMTP_PORT = ENV("SMTP_HOST", "smtp.gmail.com"), int(ENV("SMTP_PORT", "465"))
+DAY = 86400
+SESSION, RESET = 60 * DAY, 30 * 60
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT, google TEXT UNIQUE,
+  proven INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, ends INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS resets(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, ends INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cart(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, item TEXT NOT NULL, qty INTEGER NOT NULL, PRIMARY KEY(user, item));
+CREATE TABLE IF NOT EXISTS asks(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, text TEXT NOT NULL, PRIMARY KEY(user, text));
+CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, item TEXT NOT NULL, PRIMARY KEY(user, item));
+"""
+
+
+class Problem(Exception):
+    def __init__(self, text, status=400):
+        super().__init__(text)
+        self.status = status
+
+
+def connect():
+    db = sqlite3.connect(os.path.join(DATA, "accounts.db"), timeout=10, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+# ---------- passwords and tokens ----------
+hashing = threading.BoundedSemaphore(2)      # each hash needs 32 MB
+
+
+def scrypt(password, salt):
+    with hashing:
+        return hashlib.scrypt(password.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=80 * 2 ** 20)
+
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    return salt.hex() + ":" + scrypt(password, salt).hex()
+
+
+NOBODY = hash_password(secrets.token_hex(8))  # so an unknown email takes as long as a wrong password
+
+
+def check_password(password, stored):
+    salt, want = (stored or NOBODY).split(":")
+    return hmac.compare_digest(scrypt(password, bytes.fromhex(salt)).hex(), want) and bool(stored)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# ---------- limits against guessing ----------
+hits, hits_lock = {}, threading.Lock()
+
+
+def limit(key, most, seconds):
+    now = time.time()
+    with hits_lock:
+        if len(hits) > 20000:
+            for k in [k for k, v in hits.items() if v[-1] < now - 3600]:
+                del hits[k]
+        times = [t for t in hits.get(key, []) if t > now - seconds]
+        if len(times) >= most:
+            raise Problem("Too many tries. Please wait a few minutes and try again.", 429)
+        hits[key] = times + [now]
+
+
+# ---------- Google ----------
+keys, keys_until = {}, 0
+
+
+def google_keys(kid):
+    global keys, keys_until
+    if time.time() > keys_until or (kid not in keys and time.time() > keys_until - 3300):
+        with urllib.request.urlopen(ENV("GOOGLE_KEYS", "https://www.googleapis.com/oauth2/v3/certs"), timeout=8) as r:
+            keys = {k["kid"]: k for k in json.load(r)["keys"]}
+        keys_until = time.time() + 3600
+    return keys.get(kid)
+
+
+def unb64(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def google_person(token):
+    """Checks the signed note from Google (RS256) and returns what it says."""
+    try:
+        head, body, sig = token.split(".")
+        h, claims = json.loads(unb64(head)), json.loads(unb64(body))
+        key = google_keys(h["kid"])
+        n, e = (int.from_bytes(unb64(key[x]), "big") for x in "ne")
+        size = (n.bit_length() + 7) // 8
+        raw = unb64(sig)
+        info = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(f"{head}.{body}".encode()).digest()
+        good = b"\x00\x01" + b"\xff" * (size - len(info) - 3) + b"\x00" + info
+        now = time.time()
+        ok = (h["alg"] == "RS256" and len(raw) == size and hmac.compare_digest(pow(int.from_bytes(raw, "big"), e, n).to_bytes(size, "big"), good)
+              and claims["iss"] in ("accounts.google.com", "https://accounts.google.com") and claims["aud"] == GOOGLE_ID
+              and claims["exp"] > now - 30 and claims.get("email_verified") in (True, "true"))
+    except OSError:
+        raise Problem("Google did not answer. Please try again.", 503)
+    except Exception:
+        ok = False
+    if not ok:
+        raise Problem("Google sign-in did not work. Please try again.", 401)
+    return claims
+
+
+# ---------- email ----------
+def send_reset(to, link):
+    m = EmailMessage()
+    m["Subject"], m["From"], m["To"] = "Set a new ProtoLab password", f"ProtoLab <{SMTP_USER}>", to
+    m.set_content(f"Open this link to set a new password for your ProtoLab account:\n\n{link}\n\n"
+                  "The link works once, for 30 minutes. If you did not ask for it, ignore this email.\n")
+    try:
+        if SMTP_PORT == 465:
+            s = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20)
+        else:
+            s = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20)
+        with s:
+            if SMTP_PASS:
+                s.login(SMTP_USER, SMTP_PASS)
+            s.send_message(m)
+    except Exception as e:
+        print("reset email failed:", type(e).__name__, flush=True)
+
+
+# ---------- checking what the browser sends ----------
+def text(d, key, most):
+    v = d.get(key, "")
+    if not isinstance(v, str):
+        raise Problem("Something is wrong with the form.")
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", v).strip()[:most]
+
+
+def email_of(d):
+    e = text(d, "email", 255).lower()
+    if len(e) > 254 or not re.fullmatch(r"[^\s@<>\",;:()\[\]\\]+@[^\s@<>\",;:()\[\]\\]+\.[a-z0-9-]{2,}", e):
+        raise Problem("Please check the email address.")
+    return e
+
+
+def new_password(d):
+    p = d.get("password")
+    if not isinstance(p, str) or len(p) < 8:
+        raise Problem("Use a password with at least 8 characters.")
+    if len(p) > 200:
+        raise Problem("This password is too long.")
+    if len(set(p)) < 3 or p.lower() in {"password", "password1", "password123", "12345678", "123456789", "1234567890", "qwertyui", "qwerty123", "abcd1234", "protolab", "iloveyou", "11223344"}:
+        raise Problem("This password is too easy to guess. Please choose another one.")
+    return p
+
+
+def old_password(d):
+    p = d.get("password")
+    return p[:200] if isinstance(p, str) else ""
+
+
+ITEM = re.compile(r"[a-z0-9_-]{1,40}")
+
+
+# ---------- the actions ----------
+def profile(u):
+    return {"email": u["email"], "name": u["name"], "phone": u["phone"], "address": u["address"], "city": u["city"],
+            "google": bool(u["google"]), "password": bool(u["pass"])}
+
+
+def start_session(db, user):
+    token, now = secrets.token_urlsafe(32), int(time.time())
+    db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), user, now + SESSION))
+    db.execute("DELETE FROM sessions WHERE ends<? OR (user=? AND hash NOT IN (SELECT hash FROM sessions WHERE user=? ORDER BY ends DESC, rowid DESC LIMIT 10))", (now, user, user))
+    return {"token": token, "me": profile(db.execute("SELECT * FROM users WHERE id=?", (user,)).fetchone())}
+
+
+def signup(db, d, ip, _):
+    email, password, name = email_of(d), new_password(d), text(d, "name", 80)
+    if not name:
+        raise Problem("Please enter your name.")
+    limit("up" + ip, 10, 3600)
+    if db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
+        raise Problem("There is already an account with this email. Please sign in.", 409)
+    try:
+        cur = db.execute("INSERT INTO users(email,pass,name,created) VALUES(?,?,?,?)", (email, hash_password(password), name, int(time.time())))
+    except sqlite3.IntegrityError:
+        raise Problem("There is already an account with this email. Please sign in.", 409)
+    return start_session(db, cur.lastrowid)
+
+
+def login(db, d, ip, _):
+    email = email_of(d)
+    limit(f"in{ip}|{email}", 8, 900)
+    limit("in" + email, 40, 900)
+    limit("in" + ip, 60, 900)
+    u = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if not check_password(old_password(d), u and u["pass"]):
+        raise Problem("The email or the password is not right.", 401)
+    return start_session(db, u["id"])
+
+
+def google(db, d, ip, _):
+    if not GOOGLE_ID:
+        raise Problem("Google sign-in is not ready yet.", 503)
+    limit("go" + ip, 40, 900)
+    c = google_person(text(d, "credential", 5000))
+    email = c["email"].lower()
+    u = db.execute("SELECT * FROM users WHERE google=?", (c["sub"],)).fetchone()
+    if u:
+        return start_session(db, u["id"])
+    u = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if u:
+        if u["google"]:
+            raise Problem("This email belongs to another Google account.", 409)
+        if not u["proven"]:   # somebody typed this email but never showed it is theirs: that password must not stay
+            db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))
+            db.execute("UPDATE users SET pass=NULL, phone='', address='', city='' WHERE id=?", (u["id"],))
+        db.execute("UPDATE users SET google=?, proven=1 WHERE id=?", (c["sub"], u["id"]))
+        return start_session(db, u["id"])
+    cur = db.execute("INSERT INTO users(email,google,proven,name,created) VALUES(?,?,1,?,?)", (email, c["sub"], str(c.get("name", ""))[:80], int(time.time())))
+    return start_session(db, cur.lastrowid)
+
+
+def forgot(db, d, ip, _):
+    if not SMTP_USER:
+        raise Problem("Password emails are not ready yet. Please contact the shop.", 503)
+    email = email_of(d)
+    limit("fo" + ip, 10, 3600)
+    limit("fo" + email, 3, 3600)
+    u = db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+    if u:
+        token, now = secrets.token_urlsafe(32), int(time.time())
+        db.execute("DELETE FROM resets WHERE user=? OR ends<?", (u["id"], now))
+        db.execute("INSERT INTO resets VALUES(?,?,?)", (digest(token), u["id"], now + RESET))
+        threading.Thread(target=send_reset, args=(email, f"{SHOP_URL}#reset/{token}"), daemon=True).start()
+    return {"ok": True}      # the same answer when there is no such account
+
+
+def reset(db, d, ip, _):
+    limit("re" + ip, 20, 3600)
+    password = new_password(d)
+    r = db.execute("SELECT user FROM resets WHERE hash=? AND ends>?", (digest(text(d, "token", 100)), time.time())).fetchone()
+    if not r:
+        raise Problem("This link is too old or was used already. Please ask for a new one.", 410)
+    hashed = hash_password(password)
+    if not db.execute("DELETE FROM resets WHERE user=?", (r["user"],)).rowcount:
+        raise Problem("This link was used already.", 410)
+    db.execute("DELETE FROM sessions WHERE user=?", (r["user"],))
+    db.execute("UPDATE users SET pass=?, proven=1 WHERE id=?", (hashed, r["user"]))
+    return start_session(db, r["user"])
+
+
+def sync(db, d, ip, u):
+    """The browser sends only what changed since last time. The answer is the whole saved state."""
+    uid, items, favs, asks = u["id"], d.get("items", {}), d.get("favs", {}), d.get("asks", {})
+    if not all(isinstance(x, dict) and len(x) <= 400 for x in (items, favs, asks)):
+        raise Problem("Something is wrong with the cart.")
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        for k, q in items.items():
+            if not ITEM.fullmatch(k) or type(q) is not int or not 0 <= q <= 9999:
+                raise Problem("Something is wrong with the cart.")
+            if q:
+                db.execute("INSERT INTO cart VALUES(?,?,?) ON CONFLICT DO UPDATE SET qty=excluded.qty", (uid, k, q))
+            else:
+                db.execute("DELETE FROM cart WHERE user=? AND item=?", (uid, k))
+        for k, on in favs.items():
+            if not ITEM.fullmatch(k):
+                raise Problem("Something is wrong with the favourites.")
+            db.execute("INSERT OR IGNORE INTO favs VALUES(?,?)" if on else "DELETE FROM favs WHERE user=? AND item=?", (uid, k))
+        for k, on in asks.items():
+            db.execute("INSERT OR IGNORE INTO asks VALUES(?,?)" if on else "DELETE FROM asks WHERE user=? AND text=?", (uid, k[:120]))
+        for table in ("cart", "favs", "asks"):
+            if db.execute(f"SELECT COUNT(*) FROM {table} WHERE user=?", (uid,)).fetchone()[0] > 400:
+                raise Problem("The list is full.")
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    rows = lambda q: db.execute(q + " WHERE user=? ORDER BY rowid", (uid,)).fetchall()
+    return {"items": {r["item"]: r["qty"] for r in rows("SELECT item, qty FROM cart")}, "favs": [r["item"] for r in rows("SELECT item FROM favs")],
+            "asks": [r["text"] for r in rows("SELECT text FROM asks")], "me": profile(u)}
+
+
+def save_details(db, d, ip, u):
+    name, phone = text(d, "name", 80), text(d, "phone", 30)
+    if not name:
+        raise Problem("Please enter your name.")
+    if phone and not (re.fullmatch(r"[\d\s()+-]+", phone) and 7 <= len(re.sub(r"\D", "", phone)) <= 15):
+        raise Problem("Please check the phone number.")
+    db.execute("UPDATE users SET name=?, phone=?, address=?, city=? WHERE id=?", (name, phone, text(d, "address", 300), text(d, "city", 80), u["id"]))
+    return {"me": profile(db.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone())}
+
+
+def change_password(db, d, ip, u):
+    limit(f"pw{u['id']}", 8, 900)
+    if u["pass"] and not check_password(str(d.get("old", ""))[:200], u["pass"]):
+        raise Problem("The password you use now is not right.", 403)
+    db.execute("UPDATE users SET pass=? WHERE id=?", (hash_password(new_password(d)), u["id"]))
+    db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))     # every other device must sign in again
+    return start_session(db, u["id"])
+
+
+def logout(db, d, ip, u):
+    db.execute("DELETE FROM sessions WHERE hash=?", (u["session"],))
+    return {"ok": True}
+
+
+def delete_account(db, d, ip, u):
+    limit(f"pw{u['id']}", 8, 900)
+    if u["pass"] and not check_password(old_password(d), u["pass"]):
+        raise Problem("The password is not right.", 403)
+    db.execute("DELETE FROM users WHERE id=?", (u["id"],))
+    return {"ok": True}
+
+
+OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset}
+SIGNED_IN = {"sync": sync, "details": save_details, "password": change_password, "logout": logout, "delete": delete_account}
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 15
+    server_version, sys_version = "ProtoLab", ""
+
+    def answer(self, status, data=None):
+        body = b"" if data is None else json.dumps(data).encode()
+        self.send_response(status)
+        if self.headers.get("Origin") in ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Max-Age", "3600")
+        self.send_header("Vary", "Origin")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def name(self):
+        return self.path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+
+    def do_OPTIONS(self):
+        self.answer(204)
+
+    def do_GET(self):
+        if self.name() == "config":
+            return self.answer(200, {"google": GOOGLE_ID, "reset": bool(SMTP_USER)})
+        self.answer(404, {"error": "Not found"})
+
+    def do_POST(self):
+        db = None
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= size <= 65536:
+                self.close_connection = True
+                raise Problem("Too much data.", 413)
+            raw = self.rfile.read(size)
+            if self.headers.get("Origin") not in ORIGINS:
+                raise Problem("This address is not allowed.", 403)
+            if self.headers.get_content_type() != "application/json":
+                raise Problem("Something is wrong with the form.")
+            try:
+                d = json.loads(raw or b"{}")
+            except ValueError:
+                d = None
+            if not isinstance(d, dict):
+                raise Problem("Something is wrong with the form.")
+            # the last address is the one Tailscale added; anything before it could be made up
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
+            act, db, user = self.name(), connect(), None
+            if act in SIGNED_IN:
+                token, now = (self.headers.get("Authorization") or "").removeprefix("Bearer "), int(time.time())
+                user = db.execute("SELECT users.*, sessions.hash AS session, sessions.ends AS ends FROM sessions JOIN users ON users.id=sessions.user WHERE sessions.hash=? AND ends>?", (digest(token), now)).fetchone()
+                if not user:
+                    raise Problem("Please sign in again.", 401)
+                if user["ends"] < now + SESSION - DAY:
+                    db.execute("UPDATE sessions SET ends=? WHERE hash=?", (now + SESSION, user["session"]))
+            run = OPEN.get(act) or SIGNED_IN.get(act)
+            if not run:
+                raise Problem("Not found", 404)
+            self.answer(200, run(db, d, ip, user))
+        except Problem as p:
+            self.answer(p.status, {"error": str(p)})
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as e:
+            print("error:", self.name(), type(e).__name__, e, file=sys.stderr, flush=True)
+            self.answer(500, {"error": "Something went wrong. Please try again."})
+        finally:
+            if db:
+                db.close()
+
+    def log_message(self, *a):   # no visitor log: addresses are personal data
+        pass
+
+
+def backups():
+    folder = os.path.join(DATA, "backups")
+    os.makedirs(folder, exist_ok=True)
+    while True:
+        try:
+            name = os.path.join(folder, time.strftime("accounts-%Y-%m-%d.db"))
+            if not os.path.exists(name):
+                src, dst = connect(), sqlite3.connect(name)
+                src.backup(dst)
+                src.close(), dst.close()
+                for old in sorted(f for f in os.listdir(folder) if f.startswith("accounts-"))[:-14]:
+                    os.remove(os.path.join(folder, old))
+        except Exception as e:
+            print("backup failed:", e, file=sys.stderr, flush=True)
+        time.sleep(3600)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.makedirs(DATA, exist_ok=True)
+    db = connect()
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript(SCHEMA)
+    db.close()
+    threading.Thread(target=backups, daemon=True).start()
+    ThreadingHTTPServer.daemon_threads = True
+    print("ProtoLab accounts on port", PORT, flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
