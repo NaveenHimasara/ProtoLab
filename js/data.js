@@ -12,7 +12,7 @@ const SHOP = {
   social: {facebook: "", instagram: "", youtube: "", x: ""},
   cards: true,    // Visa and Mastercard logos in the footer. Set false if you do not take cards.
   freeDelivery: 25000,  // rupees
-  accounts: "",   // address of the customer account server (server/accounts.py). Empty: accounts are closed.
+  accounts: "https://hgnhimasara.tail9f2b5a.ts.net:10000/protolab",   // address of the customer account server (server/accounts.py). Empty: accounts are closed.
   stock: 50,      // SAMPLE: shown for every product that has no stock number of its own
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.
 };

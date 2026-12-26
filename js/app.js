@@ -348,7 +348,7 @@ const keepLogin = () => { try { login ? localStorage.setItem("protolab-login", J
 async function api(act, data) {
   let r, d;
   try {
-    r = await fetch(SHOP.accounts + "/" + act, {method: data ? "POST" : "GET", signal: AbortSignal.timeout(15000), ...(data ? {body: JSON.stringify(data)} : {}),
+    r = await fetch(SHOP.accounts + "/" + act, {method: data ? "POST" : "GET", signal: AbortSignal.timeout(30000), ...(data ? {body: JSON.stringify(data)} : {}),
       headers: {...(data ? {"Content-Type": "application/json"} : {}), ...(login ? {Authorization: "Bearer " + login} : {})}});
     d = await r.json();
   } catch { throw Object.assign(new Error("We cannot reach the accounts right now. You can still order without signing in."), {status: 0}); }

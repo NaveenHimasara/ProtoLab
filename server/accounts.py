@@ -9,7 +9,7 @@ from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ENV = os.environ.get
-PORT = int(ENV("PORT", "8098"))
+PORT = int(ENV("PORT", "8101"))
 DATA = ENV("DATA_DIR", "data")
 SHOP_URL = ENV("SHOP_URL", "https://naveenhimasara.github.io/ProtoLab/")
 ORIGINS = set(ENV("ORIGINS", "https://naveenhimasara.github.io").split(","))

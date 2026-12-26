@@ -10,4 +10,4 @@ systemctl daemon-reload
 systemctl enable protolab-accounts
 systemctl restart protolab-accounts
 sleep 2
-curl -fsS http://127.0.0.1:8098/config && echo " running"
+curl -fsS http://127.0.0.1:8101/config && echo " running"
