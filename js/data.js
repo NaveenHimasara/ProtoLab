@@ -1,7 +1,6 @@
 /* ProtoLab shop data. This is the only file you edit day to day. */
 
 const SHOP = {
-  whatsapp: "",   // country code first, digits only: "9477xxxxxxx". Empty: the order is copied as a message
   phone: "(+94) 71 361 0291",
   email: "sample@gmail.com",
   address: "",    // shown in the footer
@@ -12,6 +11,8 @@ const SHOP = {
   social: {facebook: "", instagram: "", youtube: "", x: ""},
   cards: true,    // Visa and Mastercard logos in the footer. Set false if you do not take cards.
   freeDelivery: 25000,  // rupees
+  courier: 450,   // SAMPLE: courier fee in rupees, for orders under freeDelivery
+  bank: {bank: "", branch: "", name: "", number: ""},  // shown at checkout for bank transfers. Empty lines say "Will be added soon".
   accounts: "https://hgnhimasara.tail9f2b5a.ts.net:10000/protolab",   // address of the customer account server (server/accounts.py). Empty: accounts are closed.
   stock: 50,      // SAMPLE: shown for every product that has no stock number of its own
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.

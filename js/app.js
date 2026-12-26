@@ -196,10 +196,8 @@ function toast(t, ms = 2400) { $("toast").textContent = t; $("toast").classList.
 const add = (id, q = 1) => { cart.items[id] = Math.min(9999, (cart.items[id] || 0) + q); };
 const ask = t => { t = t.slice(0, 120); if (t && !cart.asks.includes(t)) cart.asks.push(t); };
 
-const orderText = () => ["ProtoLab order", ...Object.entries(cart.items).map(([id, q]) => `${q} x ${byId[id].name} - ${rs(byId[id].price * q)}`),
-  ...(cart.asks.length ? ["", "Can you get:", ...cart.asks.map(a => "- " + a)] : []), "", `Total before delivery: ${rs(sum())}`, ...(me ? ["", `Name: ${me.name}`, ...(me.phone ? [`Phone: ${me.phone}`] : []), ...(me.address || me.city ? [`Deliver to: ${[me.address, me.city].filter(Boolean).join(", ")}`] : [])] : [])].join("\n").replace(/\u00a0/g, " ");
 const cartPic = p => pic(p).replace(' loading="lazy"', ' decoding="sync"');
-function drawCart() {
+function drawCart(follow = true) {
   const rows = Object.entries(cart.items), top = $("cart").querySelector(".items")?.scrollTop || 0;
   $("cart").innerHTML = `<div class="dh"><h2 id="hc" tabindex="-1">Cart</h2><button class="x" type="button" data-closecart aria-label="Close cart">${X}</button></div>
   <ul class="items">${rows.map(([id, q]) => { const n = byId[id].name; return `<li data-row="${id}">${cartPic(byId[id])}<a class="nm" href="#p/${id}">${n}</a><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button>
@@ -208,19 +206,21 @@ function drawCart() {
     ${rows.length || cart.asks.length ? "" : `<li class="none">Your cart is empty. Press + on any product to add it here.</li>`}</ul><div class="pay" id="pay"></div>`;
   $("cart").querySelector(".items").scrollTop = top;
   drawPay();
+  if (!follow) return;
+  if (shown === "@checkout" || (isCheckout() && !hasOrder())) drawCheck(); else if ($("orderForm")) fitDetails();
 }
 function drawPay() {
-  const left = SHOP.freeDelivery - sum(), wa = SHOP.whatsapp.replace(/\D/g, "");
+  const left = SHOP.freeDelivery - sum();
   $("pay").hidden = !Object.keys(cart.items).length && !cart.asks.length;
   $("pay").innerHTML = `<p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
     ${me ? `<a class="to" href="#account">${me.address || me.city ? `Deliver to: ${esc([me.address, me.city].filter(Boolean).join(", "))}` : "Add your delivery address"}</a>` : ""}
-    ${wa ? `<a class="pill solid" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(orderText())}">Send order<span> on WhatsApp</span></a>` : `<button class="pill solid" type="button" data-copy>Copy order<span> message</span></button>`}
+    <a class="pill solid" href="#checkout">Checkout</a>
     ${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}`;
 }
 /* typing a quantity in the cart: only the numbers change, so the box keeps its cursor */
 $("cart").addEventListener("input", e => {
   const id = e.target.dataset.cq, n = Math.round(+e.target.value); if (!id || !(n >= 1)) return;
-  cart.items[id] = Math.min(9999, n); keep(); drawPay();
+  cart.items[id] = Math.min(9999, n); keep(); drawPay(); if (shown === "@checkout") drawCheck(); else if ($("orderForm")) fitDetails();
   e.target.closest("li").querySelector(".lt").textContent = rs(byId[id].price * cart.items[id]);
 });
 $("cart").addEventListener("change", e => { const id = e.target.dataset.cq; if (id) e.target.value = cart.items[id]; });
@@ -289,7 +289,7 @@ addEventListener("scroll", () => { if (peekEye) closeQuick(); }, {passive: true}
 document.addEventListener("keydown", e => { if (e.key === "Escape" && peekEye) closeQuick(); });
 
 /* ---------- product page: index.html#p/<id> ---------- */
-let shown = null, homeY = 0, clicked = "";
+let shown = null, homeY = 0, clicked = "", backTo = "";   // backTo: where to go after signing in
 const title = document.title;
 /* the small bar at the top of every inside page: Home | ... | this page. Home has data-home: see freshHome */
 const crumbs = (here, middle = "") => `<nav class="crumbs pill" aria-label="You are here"><a href="#top" data-home>Home</a>${middle}<span aria-current="page">${here}</span></nav>`;
@@ -310,21 +310,21 @@ function drawProduct(id) {
     <section><h2>Specification</h2><dl>${d.spec.map(s => { const [k, v] = line(s); return `<div><dt>${k}</dt><dd>${v}</dd></div>`; }).join("")}</dl></section></div>
   <section aria-labelledby="hrel"><h2 id="hrel">Related products</h2><div class="grid">${more.map(i => tile(byId[i])).join("")}</div></section>`;
 }
-const inHash = () => { if (/^#(account$|reset\/)/.test(location.hash)) return "@account"; const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
+const inHash = () => { if (/^#(account$|reset\/)/.test(location.hash)) return "@account"; if (/^#checkout(\/details|\/placed)?$/.test(location.hash)) return "@" + location.hash.slice(1); const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
 function setPage(id) {
   if (id === shown) return false;
   closeQuick(); closeSugg();
   if (!shown) homeY = scrollY;
   shown = id; $("home").hidden = !!id; $("product").hidden = !id;
-  if (id === "@account") drawAccount(); else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
-  document.title = id === "@account" ? "My Account | ProtoLab" : id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
+  if (id === "@account") drawAccount(); else if (isCheckout()) { setCart(false); drawCheckout(); } else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
+  document.title = id === "@account" ? "My Account | ProtoLab" : isCheckout() ? "Checkout | ProtoLab" : id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
   return true;
 }
 function goHome() { if (shown) { setPage(null); history.pushState(null, "", "#shop"); } }
 /* Home and the logo: the main page as if it was just opened. The cart, favourites and sign-in stay; only the cart panel closes. */
 function freshHome() {
   setPage(null); if (location.hash) history.pushState(null, "", location.pathname + location.search);
-  closeQuick(); closeSugg(); setCart(false); mode = "in"; homeY = 0;
+  closeQuick(); closeSugg(); setCart(false); mode = "in"; backTo = ""; homeY = 0;
   view = {tab: "new"}; drawGrid(); $("q").value = ""; $("bomText").value = ""; bom = []; $("result").hidden = true; $("popular").scrollTo({left: 0, behavior: "instant"});
   scrollTo({top: 0, behavior: "instant"});
 }
@@ -340,6 +340,7 @@ document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const to = a.getAttribute("href");
   if (a.matches("[data-home],.logo")) { e.preventDefault(); return freshHome(); }
+  if (to === "#checkout" && shown === "@checkout") { setCart(false); scrollTo({top: 0}); }
   if (to === "#p/" + shown) { closeQuick(); closeSugg(); scrollTo({top: 0}); }
   if (shown && (to === "#contact" || a.matches(".totop,.skip"))) {
     e.preventDefault();
@@ -401,12 +402,12 @@ const drawFavs = () => { $("favgrid").innerHTML = [...favs].map(id => tile(byId[
 
 /* the button at the top */
 function drawWho() { $("signIn").textContent = me ? me.name.split(" ")[0] || "My Account" : "Sign In"; $("signIn").classList.toggle("in", !!me); $("signIn").setAttribute("aria-label", me ? `My account, ${me.name}` : "Sign In"); }
-$("signIn").addEventListener("click", () => { clicked = "#account"; location.hash = "#account"; if (shown === "@account") scrollTo({top: 0}); });
+$("signIn").addEventListener("click", () => { backTo = isCheckout() && !me && hasOrder() ? location.hash : ""; clicked = "#account"; location.hash = "#account"; if (shown === "@account") scrollTo({top: 0}); });
 
 function signedIn(d) { login = d.token; me = d.me; base = {items: {}, asks: [], favs: []}; keepLogin(); drawWho(); drawCart(); sync(); }
 function signedOut(clear) {
   login = null; me = null; base = {items: {}, asks: [], favs: []}; keepLogin(); clearTimeout(syncTimer);
-  if (clear) { cart = {items: {}, asks: []}; favs = new Set(); storeCart(); storeFavs(); }   // the next person on this computer starts empty
+  if (clear) { draft = {}; keepDraft(); cart = {items: {}, asks: []}; favs = new Set(); storeCart(); storeFavs(); }   // the next person on this computer starts empty
   drawWho(); drawCart(); drawHearts(); if (shown === "@account") drawAccount();
 }
 
@@ -461,6 +462,7 @@ async function ready(m) {
 function enter(d) {
   mode = "in"; signedIn(d); toast(`Welcome, ${me.name.split(" ")[0]}`);
   if (location.hash.startsWith("#reset/")) history.replaceState(null, "", "#account");
+  if (backTo) { location.hash = backTo; backTo = ""; return; }
   if (shown === "@account") { drawAccount(); scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); }
 }
 $("product").addEventListener("submit", async e => {
@@ -474,6 +476,7 @@ $("product").addEventListener("submit", async e => {
       else if (m === "reset") enter(await api("reset", {...v, token: location.hash.slice(7)}));
       else { await api("forgot", v); f.outerHTML = `<p class="ok">If there is an account for ${esc(v.email)}, the link is on its way. Check the spam folder too. It works for 30 minutes.</p>`; }
     } else if (f.id === "detForm") { me = (await api("details", v)).me; keepLogin(); drawWho(); drawCart(); $("pn").textContent = "Hello, " + me.name.split(" ")[0]; toast("Your details are saved"); }
+    else if (f.id === "orderForm") await placeOrder(v);
     else if (f.id === "passForm") { const d = await api("password", v); login = d.token; me = d.me; keepLogin(); drawMine(); toast("Your password is saved"); }
     else if (f.id === "delForm") { await api("delete", {password: v.delpass || ""}); mode = "in"; signedOut(true); toast("Your account is deleted", 4000); }
   } catch (x) { if (x.status === 401 && login) { signedOut(false); fail("Please sign in again."); } else fail(x.message, box); }
@@ -486,6 +489,103 @@ document.addEventListener("click", async e => {
   else if (d.peekpass) { const i = $(d.peekpass), on = i.type === "password"; i.type = on ? "text" : "password"; el.setAttribute("aria-pressed", on); }
   else if ("signout" in d) { el.disabled = true; await sync(); try { await api("logout", {}); } catch {} mode = "in"; signedOut(true); toast("You are signed out"); scrollTo({top: 0}); }
 });
+
+/* ---------- checkout: #checkout (check the order), #checkout/details (address, payment, delivery), #checkout/placed ---------- */
+/* What the customer typed stays in this browser tab only, so a reload does not lose it. */
+let draft = {};
+try { draft = JSON.parse(sessionStorage.getItem("protolab-order")) || {}; } catch {}
+const keepDraft = () => { try { sessionStorage.setItem("protolab-order", JSON.stringify(draft)); } catch {} };
+const isCheckout = () => (shown || "").startsWith("@checkout");
+const hasOrder = () => Object.keys(cart.items).length + cart.asks.length > 0;
+const WAYS = {
+  courier: ["Courier", "We send the package to your address."],
+  ride: ["PickMe or Uber", "You pay the ride price to the driver. It is not in this total."],
+  pickup: ["Store pickup", "Collect it yourself from our shop."]
+};
+const way = () => WAYS[draft.way] ? draft.way : "courier";
+const fee = (w = way()) => w !== "courier" || !Object.keys(cart.items).length || sum() >= SHOP.freeDelivery ? 0 : SHOP.courier;
+const totalText = () => Object.keys(cart.items).length ? rs(sum() + fee()) : "To be confirmed";   // only requests in the cart: no price yet
+const feeText = w => w === "courier" ? (!Object.keys(cart.items).length ? "To be confirmed" : fee(w) ? rs(fee(w)) : "Free") : w === "ride" ? "Pay the driver" : "Free";
+const val = k => draft[k] ?? (me && me[k]) ?? "";
+const hasSaved = () => !!(me && me.address), useSaved = () => hasSaved() && draft.addr !== "new";
+const place = () => (useSaved() ? [me.address, me.city] : [val("address"), val("city")]).map(s => s.trim()).filter(Boolean).join(", ");
+function newNumber() {
+  const d = new Date(), two = n => String(n).padStart(2, "0");
+  return `PL-${two(d.getFullYear() % 100)}${two(d.getMonth() + 1)}${two(d.getDate())}-${1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000}`;
+}
+const steps = n => `<ol class="steps">${["Check order", "Address and payment", "Place order"].map((t, i) => `<li${i === n ? ` aria-current="step"` : i < n ? ` class="done"` : ""}><i>${i < n ? TICK : i + 1}</i><span>${t}</span></li>`).join("")}</ol>`;
+const sums = () => `<dl class="sums"><div><dt>Components price</dt><dd>${rs(sum())}</dd></div><div><dt>${way() === "courier" ? "Courier fee" : WAYS[way()][0]}</dt><dd>${feeText(way())}</dd></div>
+  ${cart.asks.length ? `<div><dt>${plural(cart.asks.length, "request")}</dt><dd>Price to be confirmed</dd></div>` : ""}<div class="all"><dt>Total price</dt><dd>${totalText()}</dd></div></dl>`;
+const trial = SHOP.preview ? `<p class="trial">Test site. Prices and the courier fee are samples and orders are not open yet.</p>` : "";
+
+function drawCheckout() {
+  if (shown === "@checkout" || !hasOrder()) return drawCheck();
+  if (shown === "@checkout/placed" && draft.ready) return drawPlaced();
+  if (!draft.no) { draft.no = newNumber(); keepDraft(); }
+  drawDetails();
+}
+function drawCheck() {
+  if (!hasOrder()) { $("product").innerHTML = `${crumbs("Checkout")}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Your cart is empty</h1><p class="sub">Add some components first, then come back to check out.</p><a class="pill solid" href="#top" data-home>Go to the shop</a></section></div>`; return; }
+  const left = SHOP.freeDelivery - sum();
+  $("product").innerHTML = `${crumbs("Checkout")}<div class="co">${steps(0)}<section class="card"><h1 id="pn" tabindex="-1">Check your order</h1><p class="sub">${plural(Object.keys(cart.items).length + cart.asks.length, "item")} in your cart. You can still change them here.</p>
+  <ul class="ol">${Object.entries(cart.items).map(([id, q]) => { const p = byId[id], n = p.name; return `<li>${cartPic(p)}<div class="nn"><a class="nm" href="#p/${id}">${n}</a><small>${rs(p.price)} each</small></div>
+    <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-q="1" data-id="${id}" aria-label="One more ${n}">+</button></div>
+    <b class="lt">${rs(p.price * q)}</b><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button></li>`; }).join("")}
+    ${cart.asks.map((a, i) => `<li class="req"><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div><button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}</ul>
+  <div id="sums">${sums()}</div><p class="sub" id="left">${leftText()}</p><a class="pill solid big1" href="#checkout/details">Confirm order</a>${trial}</section></div>`;
+}
+const leftText = () => { const left = SHOP.freeDelivery - sum(); return way() !== "courier" ? "" : left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."; };
+const facts = () => { const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, none = `<em>Not added yet</em>`;
+  return row("Order number", `<b>${draft.no}</b>`) + row("Total price", `<b>${totalText()}</b>`) + row("Name", esc(val("name").trim()) || none) + row("Phone number", esc(val("phone").trim()) || none)
+    + row(way() === "pickup" ? "Delivery" : "Address", way() === "pickup" ? "Store pickup" : esc(place()) || none); };
+function drawDetails() {
+  const opt = (name, value, on, title, text, side = "") => `<label class="opt"><input type="radio" name="${name}" value="${value}"${on ? " checked" : ""}><span><b>${title}</b><small>${text}</small></span>${side ? `<em>${side}</em>` : ""}</label>`;
+  const bank = [["Bank", SHOP.bank.bank], ["Branch", SHOP.bank.branch], ["Account name", SHOP.bank.name], ["Account number", SHOP.bank.number]];
+  $("product").innerHTML = `${crumbs("Address and payment", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(1)}
+  <section class="panel facts" aria-labelledby="pn"><h1 id="pn" tabindex="-1">Your order</h1><dl id="facts">${facts()}</dl></section>
+  <form id="orderForm">
+  <section class="card"><h2>1. Your address</h2>${me ? `<p class="sub">Signed in as ${esc(me.email)}</p>` : `<p class="sub">Have an account? <button class="link" type="button" data-coin>Sign in</button> and we fill this for you. You can also order without one.</p>`}
+    <div class="two2">${field("name", "Name", `autocomplete="name" maxlength="80" required`, val("name"))}${field("phone", "Phone number", `type="tel" autocomplete="tel" maxlength="30" required`, val("phone"))}</div>
+    <div id="addrBox">${hasSaved() ? `<div class="opts" role="radiogroup" aria-label="Delivery address">${opt("addr", "saved", useSaved(), "My saved address", esc([me.address, me.city].filter(Boolean).join(", ")))}${opt("addr", "new", !useSaved(), "Another address", "Send this order to a different place.")}</div>` : ""}
+    <div class="two2" id="newAddr">${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, draft.address ?? "")}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, draft.city ?? (hasSaved() ? "" : val("city")))}</div>
+    ${me ? `<label class="tick" id="saveBox"><input type="checkbox" name="save"${hasSaved() ? "" : " checked"}> Save this address to my account</label>` : ""}</div></section>
+  <section class="card"><h2>2. Payment</h2><div class="opts">${opt("pay", "bank", true, "Bank transfer", "Send the total price to our bank account.")}</div>
+    <dl class="bank">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : "<em>Will be added soon</em>"}</dd></div>`).join("")}<div><dt>Reference</dt><dd>${draft.no}</dd></div></dl>
+    <p class="note">Write your order number as the reference. Please pay only after we confirm your order.</p></section>
+  <section class="card"><h2>3. How do you want to get the package?</h2><div class="opts" role="radiogroup" aria-label="How to get the package">${Object.entries(WAYS).map(([k, [t, x]]) => opt("way", k, k === way(), t, k === "pickup" && SHOP.address ? `Collect it from ${esc(SHOP.address)}.` : x, feeText(k))).join("")}</div></section>
+  <section class="card"><div id="sums">${sums()}</div><p class="err" id="err" role="alert" hidden></p><button class="pill solid big1" type="submit">Place order</button>${trial}</section></form></div>`;
+  fitDetails();
+}
+/* which address boxes are needed, and the numbers that follow the choices */
+function fitDetails() {
+  const pick = way() === "pickup", typed = !pick && !useSaved();
+  $("addrBox").hidden = pick; $("newAddr").hidden = !typed; if ($("saveBox")) $("saveBox").hidden = !typed;
+  $("address").required = $("city").required = typed;
+  $("facts").innerHTML = facts(); $("sums").innerHTML = sums();
+}
+/* Orders do not reach the shop yet (next update). Until then this page must not say "received". */
+function drawPlaced() {
+  $("product").innerHTML = `${crumbs("Place order", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(2)}<section class="card"><h1 id="pn" tabindex="-1">Online orders open soon</h1>
+  <p class="ok">Your order was <b>not sent</b> to the shop, because this is still a test site. Please do not pay yet. To buy now, call us on <a href="${$("tel").href}">${esc(SHOP.phone)}</a>. Your cart is still here.</p>
+  <dl class="sums plain">${facts()}<div><dt>Payment</dt><dd>Bank transfer</dd></div><div><dt>Package</dt><dd>${WAYS[way()][0]}</dd></div></dl>
+  <p class="two3"><a class="pill" href="#checkout/details">Change details</a><a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
+}
+$("product").addEventListener("input", e => {
+  const t = e.target, id = t.dataset.cq, n = Math.round(+t.value);
+  if (id && n >= 1) { cart.items[id] = Math.min(9999, n); keep(); $("sums").innerHTML = sums(); $("left").textContent = leftText(); t.closest("li").querySelector(".lt").textContent = rs(byId[id].price * cart.items[id]); }
+  if (!t.closest("#orderForm") || !t.name || t.name === "save" || t.name === "pay") return;
+  draft[t.name] = t.value; keepDraft(); fitDetails();
+});
+$("product").addEventListener("change", e => { if (e.target.dataset.cq) { e.target.value = cart.items[e.target.dataset.cq]; drawCart(false); } });
+async function placeOrder(v) {
+  if (!hasOrder()) { location.hash = "#checkout"; return; }
+  if (!v.name.trim()) { $("name").focus(); throw new Error("Please write your name."); }
+  if (v.phone.replace(/\D/g, "").length < 9) { $("phone").focus(); throw new Error("Please check the phone number. We call you on it about the order."); }
+  if ($("address").required && !place()) { $("address").focus(); throw new Error("Please write the delivery address."); }
+  if (me && v.save && $("address").required) try { me = (await api("details", {name: v.name, phone: v.phone, address: v.address, city: v.city})).me; draft.addr = "saved"; delete draft.address; delete draft.city; keepLogin(); drawWho(); drawCart(); } catch {}   // the order matters more than saving the address
+  draft.ready = true; keepDraft(); location.hash = "#checkout/placed";
+}
+document.addEventListener("click", e => { if (e.target.closest("[data-coin]")) { backTo = "#checkout/details"; mode = "in"; location.hash = "#account"; } });
 
 /* ---------- shared clicks ---------- */
 document.addEventListener("click", async e => {
@@ -503,20 +603,17 @@ document.addEventListener("click", async e => {
   else if ("closebom" in d) { $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
   else if ("addbom" in d) { bom.forEach(b => b.p ? add(b.p.id, b.q) : ask(`${b.q} x ${b.line}`)); bom = []; $("result").hidden = true; $("bomText").value = ""; save(); setCart(true, true); }
   else if (d.q) {
+    const box = el.closest("#cart") || $("product");
     cart.items[d.id] = Math.min(9999, cart.items[d.id] + +d.q); if (cart.items[d.id] < 1) delete cart.items[d.id];
-    save(); ($("cart").querySelector(`[data-id="${d.id}"][data-q="${d.q}"]`) || $("hc")).focus();
+    save(); (box.querySelector(`[data-id="${d.id}"][data-q="${d.q}"]`) || (box.id === "cart" ? $("hc") : $("pn"))).focus();
   }
-  else if (d.remove) { delete cart.items[d.remove]; save(); $("hc").focus(); }
-  else if (d.unask) { cart.asks.splice(+d.unask, 1); save(); $("hc").focus(); }
+  else if (d.remove) { const h = el.closest("#cart") ? "hc" : "pn"; delete cart.items[d.remove]; save(); $(h).focus(); }
+  else if (d.unask) { const h = el.closest("#cart") ? "hc" : "pn"; cart.asks.splice(+d.unask, 1); save(); $(h).focus(); }
   else if ("closecart" in d) setCart(false, true);
   else if (d.go === "openCart") setCart(true, true);
   else if (d.go) $(d.go).click();
   else if (d.policy) { const [t, l] = POLICIES[d.policy]; $("policy").innerHTML = `<div class="dt"><h2 id="hpol">${t}</h2><ul>${l.map(x => `<li>${x}</li>`).join("")}</ul>${SHOP.preview ? "<small>Draft text for the test site.</small>" : ""}<button class="pill solid" type="button" data-close>OK</button></div>`; $("policy").showModal(); }
   else if ("close" in d) { if (el.closest("#detail")) closeQuick(); else el.closest("dialog").close(); }
-  else if ("copy" in d) {
-    try { await navigator.clipboard.writeText(orderText()); el.textContent = "Copied"; toast("Order copied. Paste it in a message to us", 4000); }
-    catch { el.insertAdjacentHTML("beforebegin", `<textarea rows="6" readonly aria-label="Order message">${esc(orderText())}</textarea>`); el.remove(); }
-  }
 });
 
 /* ---------- footer ---------- */
@@ -532,7 +629,7 @@ $("contact").innerHTML = `<div class="cols">
     <h3>Business Hours</h3><dl>${SHOP.days.map(([d, h]) => `<div><dt>${d}</dt><dd>${h}</dd></div>`).join("")}</dl>
     <p class="social">${Object.entries(ICON).filter(([k]) => SHOP.social[k] || SHOP.preview).map(([k, [name, d]]) => { const i = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return SHOP.social[k] ? `<a href="${esc(SHOP.social[k])}" target="_blank" rel="noopener" aria-label="${name}">${i}</a>` : `<span title="${name} link not added yet">${i}</span>`; }).join("")}</p></section>
   <section><h2>Store Location</h2><p>${esc(SHOP.address || "Our shop address will be added here soon.")}</p>${mapLink}</section>
-  <nav aria-label="Quick links"><h2>Quick Links</h2><a href="#shop">Shop</a><button type="button" data-go="openCart">Checkout</button><button type="button" data-go="signIn">My Account</button><button type="button" data-policy="privacy">Privacy Policy</button><button type="button" data-policy="returns">Return Policy</button><button type="button" data-policy="terms">Terms and Conditions</button></nav></div>
+  <nav aria-label="Quick links"><h2>Quick Links</h2><a href="#shop">Shop</a><a href="#checkout">Checkout</a><button type="button" data-go="signIn">My Account</button><button type="button" data-policy="privacy">Privacy Policy</button><button type="button" data-policy="returns">Return Policy</button><button type="button" data-policy="terms">Terms and Conditions</button></nav></div>
   <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices and stock are samples and orders are not open yet.</small>" : ""}</p>
   ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
   <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;

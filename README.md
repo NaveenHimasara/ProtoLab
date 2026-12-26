@@ -4,7 +4,7 @@ Shop website for ProtoLab. Plain HTML, CSS and JavaScript with no build step: op
 
 | To change | Edit |
 |---|---|
-| WhatsApp number, phone, address, hours | `SHOP` at the top of `js/data.js` |
+| Phone, address, hours | `SHOP` at the top of `js/data.js` |
 | Products and prices | `PRODUCTS` in `js/data.js` |
 | Product page description and specifications | `js/details.js` |
 | Stock numbers | `stock` on the product, or the sample `stock` in `SHOP` |
@@ -23,4 +23,4 @@ All product pictures come from the 3D models in `js/models.js`. `js/models.js` i
 
 The test site is served by GitHub Pages from the `gh-pages` branch. To update it: `git push origin develop develop:gh-pages`.
 
-When the shop opens, set `preview: false` in `SHOP` and remove the `robots` line in `index.html`. With no WhatsApp number, checkout copies the order message instead of opening WhatsApp.
+When the shop opens, set `preview: false` in `SHOP` and remove the `robots` line in `index.html`. Fill in `bank` (shown at checkout) and set the real `courier` fee. Place order does not send the order to the shop yet.
