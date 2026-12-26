@@ -244,7 +244,7 @@ document.addEventListener("click", async e => {
 const ICON = {
   facebook: ["Facebook", `<path d="M14 8.500h2.500V5H14c-2.500 0-4 1.600-4 4v2H7.500v3.500H10V22h3.500v-7.500h2.700l.6-3.500h-3.300V9.300c0-.5.200-.8.500-.8z" fill="currentColor" stroke="none"/>`],
   instagram: ["Instagram", `<rect x="3.500" y="3.500" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/>`],
-  youtube: ["YouTube", `<rect x="2" y="5" width="20" height="14" rx="4.500" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3z" fill="#fff" stroke="none"/>`],
+  youtube: ["YouTube", `<rect x="2" y="5" width="20" height="14" rx="4.500" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3z" fill="#17634a" stroke="none"/>`],
   x: ["X", `<path d="M4.500 4h3.800l11.200 16h-3.800zM19 4l-6.300 7M5 20l6.300-7"/>`]
 };
 const mapLink = SHOP.map ? `<a href="${esc(SHOP.map)}" target="_blank" rel="noopener">Open in Google Maps</a>` : "";
