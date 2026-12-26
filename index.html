@@ -32,7 +32,7 @@
       <button class="pill go" type="submit" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.500"/><path d="M15 15l6.500 6.500"/></svg></button>
       <div class="sugg" id="sugg" hidden></div>
     </form>
-    <button class="cart" id="openCart" type="button"><span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.500 3H5l3 12h11l2.500-9H6M7 9h14M7.500 12h12.500M11 6v9M16 6v9M8 15l-1 3h12"/><circle cx="9" cy="20.500" r="1.400"/><circle cx="17.500" cy="20.500" r="1.400"/></svg>Cart</span><b class="pill" id="cartCount">0</b></button>
+    <button class="cart" id="openCart" type="button" aria-controls="cart" aria-expanded="false"><span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.500 3H5l3 12h11l2.500-9H6M7 9h14M7.500 12h12.500M11 6v9M16 6v9M8 15l-1 3h12"/><circle cx="9" cy="20.500" r="1.400"/><circle cx="17.500" cy="20.500" r="1.400"/></svg>Cart</span><b class="pill" id="cartCount">0</b></button>
     <button class="pill sign" id="signIn" type="button">Sign In</button>
   </div>
 
@@ -93,7 +93,7 @@
 
 <footer class="panel" id="contact"></footer>
 
-<dialog id="cart" class="drawer" aria-labelledby="hc"></dialog>
+<aside id="cart" class="drawer" aria-labelledby="hc" hidden></aside>
 <dialog id="detail" class="detail" aria-label="Product"></dialog>
 <dialog id="account" class="detail small" aria-labelledby="ha"><div class="dt"><h2 id="ha">Sign in</h2><p>Customer accounts are not open yet. You can order without one: fill the cart and send it to us.</p><button class="pill solid" type="button" data-close>OK</button></div></dialog>
 <dialog id="policy" class="detail small" aria-labelledby="hpol"></dialog>
