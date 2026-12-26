@@ -207,7 +207,7 @@ function drawCart(follow = true) {
   $("cart").querySelector(".items").scrollTop = top;
   drawPay();
   if (!follow) return;
-  if (shown === "@checkout" || (isCheckout() && !hasOrder())) drawCheck(); else if ($("orderForm")) fitDetails();
+  if (shown === "@checkout" || (shown === "@checkout/details" && !hasOrder())) drawCheck(); else if ($("orderForm")) fitDetails();
 }
 function drawPay() {
   const left = SHOP.freeDelivery - sum();
@@ -289,7 +289,7 @@ addEventListener("scroll", () => { if (peekEye) closeQuick(); }, {passive: true}
 document.addEventListener("keydown", e => { if (e.key === "Escape" && peekEye) closeQuick(); });
 
 /* ---------- product page: index.html#p/<id> ---------- */
-let shown = null, homeY = 0, clicked = "", backTo = "";   // backTo: where to go after signing in
+let shown = null, homeY = 0, clicked = "", backTo = "", wantTopic = null;   // backTo: where to go after signing in
 const title = document.title;
 /* the small bar at the top of every inside page: Home | ... | this page. Home has data-home: see freshHome */
 const crumbs = (here, middle = "") => `<nav class="crumbs pill" aria-label="You are here"><a href="#top" data-home>Home</a>${middle}<span aria-current="page">${here}</span></nav>`;
@@ -310,14 +310,15 @@ function drawProduct(id) {
     <section><h2>Specification</h2><dl>${d.spec.map(s => { const [k, v] = line(s); return `<div><dt>${k}</dt><dd>${v}</dd></div>`; }).join("")}</dl></section></div>
   <section aria-labelledby="hrel"><h2 id="hrel">Related products</h2><div class="grid">${more.map(i => tile(byId[i])).join("")}</div></section>`;
 }
-const inHash = () => { if (/^#(account$|reset\/)/.test(location.hash)) return "@account"; if (/^#checkout(\/details|\/placed)?$/.test(location.hash)) return "@" + location.hash.slice(1); const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
+const inHash = () => { if (/^#(account$|reset\/)/.test(location.hash)) return "@account"; if (/^#checkout(\/details|\/placed)?$/.test(location.hash)) return "@" + location.hash.slice(1); if (/^#edit\/PL-\d{6}-\d{4}$/.test(location.hash)) return "@edit"; const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
 function setPage(id) {
   if (id === shown) return false;
   closeQuick(); closeSugg();
   if (!shown) homeY = scrollY;
+  if (id !== "@account") isNew = false;
   shown = id; $("home").hidden = !!id; $("product").hidden = !id;
-  if (id === "@account") drawAccount(); else if (isCheckout()) { setCart(false); drawCheckout(); } else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
-  document.title = id === "@account" ? "My Account | ProtoLab" : isCheckout() ? "Checkout | ProtoLab" : id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
+  if (id === "@account") { topic = null; editMe = false; editAddr = null; openOrder = null; drawAccount(); if (me && orders) loadOrders(); } else if (id === "@edit") { setCart(false); drawEdit(); } else if (isCheckout()) { setCart(false); drawCheckout(); } else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
+  document.title = id === "@account" ? "My Account | ProtoLab" : id === "@edit" ? "Edit order | ProtoLab" : isCheckout() ? "Checkout | ProtoLab" : id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
   return true;
 }
 function goHome() { if (shown) { setPage(null); history.pushState(null, "", "#shop"); } }
@@ -331,10 +332,12 @@ function freshHome() {
 function route() {
   const id = inHash(), link = clicked; clicked = "";
   if (!setPage(id)) return;
-  if (id) { scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); }
+  if (id) { scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); if (id === "@account") toOrders(); else wantTopic = null; }
   else if (link === "#shop") $("shop").scrollIntoView({behavior: "instant"});
   else scrollTo({top: link ? 0 : homeY, behavior: "instant"});   // the Back button returns to the same place in the list
 }
+/* the same page again, for example after signing in on it */
+function route1() { const id = shown; shown = null; setPage(id); scrollTo({top: 0, behavior: "instant"}); }
 addEventListener("hashchange", route);
 document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -379,7 +382,7 @@ async function sync() {
   syncing = true; const token = login, sent = state();
   try {
     const d = await api("sync", diff(base, sent)); if (login !== token) return;
-    base = {items: Object.fromEntries(Object.entries(d.items).filter(([k]) => byId[k])), asks: d.asks, favs: d.favs.filter(k => byId[k])}; me = d.me; lastSync = Date.now(); keepLogin();
+    base = {items: Object.fromEntries(Object.entries(d.items).filter(([k]) => byId[k])), asks: d.asks, favs: d.favs.filter(k => byId[k])}; const was = JSON.stringify(me); me = d.me; lastSync = Date.now(); keepLogin();
     const inc = diff(sent, base);   // what other devices changed. Anything pressed here while we waited stays.
     if (changed(inc)) {
       for (const [k, q] of Object.entries(inc.items)) if ((cart.items[k] || 0) === (sent.items[k] || 0)) { if (q) cart.items[k] = q; else delete cart.items[k]; }
@@ -387,6 +390,7 @@ async function sync() {
       storeCart(); storeFavs(); drawCart(); drawHearts();
     }
     drawWho();
+    if (was !== JSON.stringify(me)) { if (shown === "@account" && !$("product").querySelector(".topic form")) drawMine(); else if ($("orderForm") && was && !JSON.parse(was).addresses) drawDetails(); }
   } catch (e) { if (e.status === 401 && login === token) { signedOut(false); toast("Please sign in again", 4000); } }
   finally { syncing = false; if (syncAgain) { syncAgain = false; syncSoon(); } }
 }
@@ -404,11 +408,11 @@ const drawFavs = () => { $("favgrid").innerHTML = [...favs].map(id => tile(byId[
 function drawWho() { $("signIn").textContent = me ? me.name.split(" ")[0] || "My Account" : "Sign In"; $("signIn").classList.toggle("in", !!me); $("signIn").setAttribute("aria-label", me ? `My account, ${me.name}` : "Sign In"); }
 $("signIn").addEventListener("click", () => { backTo = isCheckout() && !me && hasOrder() ? location.hash : ""; clicked = "#account"; location.hash = "#account"; if (shown === "@account") scrollTo({top: 0}); });
 
-function signedIn(d) { login = d.token; me = d.me; base = {items: {}, asks: [], favs: []}; keepLogin(); drawWho(); drawCart(); sync(); }
+function signedIn(d) { orders = null; ordersError = ""; login = d.token; me = d.me; base = {items: {}, asks: [], favs: []}; keepLogin(); drawWho(); drawCart(); sync(); }
 function signedOut(clear) {
-  login = null; me = null; base = {items: {}, asks: [], favs: []}; keepLogin(); clearTimeout(syncTimer);
-  if (clear) { draft = {}; keepDraft(); cart = {items: {}, asks: []}; favs = new Set(); storeCart(); storeFavs(); }   // the next person on this computer starts empty
-  drawWho(); drawCart(); drawHearts(); if (shown === "@account") drawAccount();
+  login = null; me = null; orders = null; ordersError = ""; topic = null; isNew = false; base = {items: {}, asks: [], favs: []}; keepLogin(); clearTimeout(syncTimer);
+  if (clear) { draft = {}; keepDraft(); edit = null; keepEdit(); cart = {items: {}, asks: []}; favs = new Set(); storeCart(); storeFavs(); }   // the next person on this computer starts empty
+  drawWho(); drawCart(); drawHearts(); if (shown === "@account") drawAccount(); else if (shown === "@edit") drawEdit();
 }
 
 const field = (id, label, more = "", value = "") => `<label class="f" for="${id}"><span>${label}</span><input class="pill" id="${id}" name="${id}" value="${esc(value)}" ${more}></label>`;
@@ -431,18 +435,154 @@ function drawAccount() {
     <p class="swap">${m === "in" ? `New here? <button class="link" type="button" data-mode="up">Create an account</button>` : `${m === "up" ? "Already have an account? " : ""}<button class="link" type="button" data-mode="in">Go to sign in</button>`}</p></section></div>`;
   ready(m);
 }
+/* ---------- my account: two closed topics (details, password), then the order history and the favourites, always in view ---------- */
+const addrs = () => (me && me.addresses) || [];
+const oneLineAddr = a => [a.address, a.city, a.postal].map(s => (s || "").trim()).filter(Boolean).join(", ");
+const day = (t, time) => new Date(t * 1000).toLocaleString("en-GB", {day: "numeric", month: "short", year: "numeric", ...(time ? {hour: "numeric", minute: "2-digit", hour12: true} : {})});
+let topic = null, editMe = false, editAddr = null, isNew = false, orders = null, openOrder = null, ordersError = "";   // editAddr: an address id, "new" or null
+const TOPICS = {
+  details: ["Your details", `<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.500 3.800-7 8-7s7.400 2.500 8 7"/>`, () => [me.name, me.phone, addrs().length ? plural(addrs().length, "address").replace("addresss", "addresses") : ""].filter(Boolean).join(" · ")],
+  password: ["Change password", `<rect x="4.500" y="10.500" width="15" height="10.500" rx="3"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3M12 14.500v2.500"/>`, () => me.password ? "Choose a new password" : "Add a password to your Google sign-in"]
+};
 function drawMine() {
+  const step = (good, title, text) => `<li${good ? ` class="good"` : ""}><i>${good ? TICK : "!"}</i><span><b>${title}</b><small>${text}</small></span></li>`;
   $("product").innerHTML = `${crumbs("My Account")}<div class="mine"><div class="hi"><h1 id="pn" tabindex="-1">Hello, ${esc(me.name.split(" ")[0] || "there")}</h1><p>${esc(me.email)}</p><button class="pill" type="button" data-signout>Sign out</button></div>
-  <div class="acc two"><section class="card"><h2>Your details</h2><p class="sub">We add them to your order message, so you do not type them again.</p><p class="err" id="err" role="alert" hidden></p>
-    <form id="detForm">${field("name", "Name", `autocomplete="name" maxlength="80" required`, me.name)}${field("phone", "Phone", `type="tel" autocomplete="tel" maxlength="30"`, me.phone)}
-      ${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, me.address)}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, me.city)}
-      <button class="pill solid" type="submit">Save details</button></form></section>
-  <section class="card"><h2>${me.password ? "Change password" : "Add a password"}</h2><p class="sub">${me.password ? "Your other devices will be signed out." : "You sign in with Google. A password lets you use your email too."}</p><p class="err" id="err2" role="alert" hidden></p>
-    <form id="passForm"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden>${me.password ? passField("old", "Password now", "current-password") : ""}${passField("password", "New password, 8 characters or more", "new-password")}<button class="pill" type="submit">Save password</button></form>
-    <details><summary>Delete my account</summary><p>This removes your details, cart and favourites from our server. It cannot be undone.</p><form id="delForm">${me.password ? passField("delpass", "Your password", "current-password") : ""}<button class="pill danger" type="submit">Delete my account</button></form></details></section></div>
-  <section aria-labelledby="hf"><h2 id="hf">Your favourites</h2><div class="grid" id="favgrid"></div></section></div>`;
-  drawFavs();
+  ${isNew ? `<div class="ok ready" role="status"><i>${TICK}</i><p><b>Your account is ready.</b> You are registered and signed in as ${esc(me.email)}. Next time, sign in with this email.${me.phone && addrs().length ? "" : ` Now add your phone number and address, so we can deliver to you.`}</p></div>` : ""}
+  <ul class="state">${step(true, "Registered", me.since ? `Since ${day(me.since)}` : "Your account is active")}${step(!!me.phone, "Phone number", me.phone ? "Saved" : "Not added yet")}${step(addrs().length > 0, "Delivery address", addrs().length ? "Saved" : "Not added yet")}</ul>
+  <div class="topics">${Object.entries(TOPICS).map(([k, [t, icon]]) => `<section class="topic"><h2><button type="button" data-topic="${k}" aria-expanded="false" aria-controls="tb-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${t}<small id="ts-${k}"></small></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button></h2><div class="tb" id="tb-${k}" hidden></div></section>`).join("")}</div>
+  <section class="always" id="orders" aria-labelledby="ho"><h2 id="ho">Order history</h2><div id="olist"></div></section>
+  <section class="always" aria-labelledby="hf"><h2 id="hf">Your favourites</h2><div class="grid" id="favgrid"></div></section>
+  <details class="bye"><summary>Delete my account</summary><p>This removes your details, addresses, order history, cart and favourites from our server. It cannot be undone.</p><p class="err" id="err3" role="alert" hidden></p><form id="delForm">${me.password ? passField("delpass", "Your password", "current-password") : ""}<button class="pill danger" type="submit">Delete my account</button></form></details></div>`;
+  fitTopics(); drawOrders(); drawFavs(); if (!orders) loadOrders();
 }
+/* opens and closes the topics and fills only the open one */
+function fitTopics() {
+  for (const k in TOPICS) {
+    const on = k === topic, box = $("tb-" + k); box.hidden = !on; box.previousElementSibling.firstChild.setAttribute("aria-expanded", on);
+    $("ts-" + k).textContent = TOPICS[k][2](); box.innerHTML = on ? BODY[k]() : "";
+  }
+}
+function openTopic(k) { topic = k; editMe = k === "details" && !me.phone; editAddr = k === "details" && !addrs().length ? "new" : null; fitTopics(); }
+const addrForm = a => `<form id="addrForm" data-id="${a.id || ""}"><p class="err" id="err4" role="alert" hidden></p>${field("address", "Address", `autocomplete="street-address" maxlength="300" required`, a.address || "")}<div class="two2">${field("city", "City", `autocomplete="address-level2" maxlength="80"`, a.city || "")}${field("postal", "Postal code", `autocomplete="postal-code" inputmode="numeric" maxlength="12"`, a.postal || "")}</div>
+  <div class="btns"><button class="pill solid" type="submit">Save address</button>${addrs().length ? `<button class="pill" type="button" data-acancel>Cancel</button>` : ""}</div></form>`;
+const BODY = {
+  details: () => `<p class="ok" id="saved" role="status" hidden></p><h3>Name and phone</h3>
+    ${editMe ? `<p class="err" id="err" role="alert" hidden></p><form id="detForm"><div class="two2">${field("name", "Name", `autocomplete="name" maxlength="80" required`, me.name)}${field("phone", "Phone number", `type="tel" autocomplete="tel" maxlength="30" required`, me.phone)}</div><div class="btns"><button class="pill solid" type="submit">Save details</button>${me.phone ? `<button class="pill" type="button" data-mcancel>Cancel</button>` : ""}</div></form>`
+    : `<div class="box"><dl><div><dt>Name</dt><dd>${esc(me.name)}</dd></div><div><dt>Phone number</dt><dd>${esc(me.phone)}</dd></div><div><dt>Email</dt><dd>${esc(me.email)}</dd></div></dl><button class="link" type="button" data-medit>Edit</button></div>`}
+    <h3>Delivery addresses</h3><div class="addrs">${addrs().map(a => editAddr === a.id ? `<div class="box edit">${addrForm(a)}</div>` : `<div class="box"><p>${a.main ? `<em class="tag">Main address</em>` : ""}<b>${esc([a.address, a.city].filter(Boolean).join(", "))}</b><small>Postal code: ${esc(a.postal) || "not added"}</small></p>
+      <div class="acts"><button class="link" type="button" data-aedit="${a.id}">Edit</button>${a.main ? "" : `<button class="link" type="button" data-amain="${a.id}">Use as main</button>`}<button class="link" type="button" data-adel="${a.id}">Remove</button></div></div>`).join("")}
+    ${editAddr === "new" ? `<div class="box edit">${addrForm({})}</div>` : ""}</div>${editAddr === "new" || addrs().length >= 10 ? "" : `<button class="pill plus" type="button" data-anew>+ Add another address</button>`}
+    ${me.updated && !editMe && editAddr === null ? `<p class="kept">${TICK}Saved in your account. Last change: ${day(me.updated, true)}</p>` : ""}`,
+  password: () => `<p class="sub">${me.password ? "Your other devices will be signed out." : "You sign in with Google. A password lets you use your email too."}</p><p class="err" id="err2" role="alert" hidden></p>
+    <form id="passForm" class="slim"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden>${me.password ? passField("old", "Password now", "current-password") : ""}${passField("password", "New password, 8 characters or more", "new-password")}<div class="btns"><button class="pill solid" type="submit">Save password</button></div></form>`
+};
+const drawOrders = () => { $("olist").innerHTML = ordersError ? `<p class="err">${esc(ordersError)}</p><button class="pill" type="button" data-again>Try again</button>` : !orders ? `<p class="sub">Loading your orders...</p>`
+  : orders.length ? `<div class="hist">${orders.map(orderRow).join("")}</div>` : `<p class="sub">You have no orders yet. When you place an order, it is kept here.</p>`; };
+
+/* order history. The pictures of one order are shown together, like a group of photos in WhatsApp: at most 4, then +N */
+const thing = i => byId[i.id] ? pic(byId[i.id]) : `<span class="no">?</span>`;
+const mosaic = o => { const l = [...o.items.map(thing), ...o.asks.map(() => `<span class="no">?</span>`)], n = l.length; return `<span class="mos m${Math.min(4, n)}" aria-hidden="true">${l.slice(0, 4).map((p, i) => `<i>${p}${i === 3 && n > 4 ? `<b>+${n - 3}</b>` : ""}</i>`).join("")}</span>`; };
+const STATUS = {test: "Test order"};
+function orderRow(o) {
+  const on = o.no === openOrder, n = o.items.length + o.asks.length;
+  return `<article class="ord"><button type="button" class="oh" data-order="${o.no}" aria-expanded="${on}">${mosaic(o)}<span class="ot"><b>${o.no}</b><small>${day(o.date)} · ${plural(n, "item")}</small><em class="tag">${STATUS[o.status] || esc(o.status)}</em></span><strong>${orderTotal(o)}</strong><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button>${on ? orderBody(o) : ""}</article>`;
+}
+const orderTotal = o => o.items.length ? rs(o.total) : "To be confirmed";
+function orderBody(o) {
+  const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, w = WAYS[o.way] || ["Courier"];
+  return `<div class="ob"><ul class="ol old">${o.items.map(i => `<li>${thing(i)}<div class="nn">${byId[i.id] ? `<a class="nm" href="#p/${i.id}">${esc(i.name)}</a>` : `<span class="nm">${esc(i.name)}</span>`}<small>${i.q} × ${rs(i.price)}</small></div><b class="lt">${rs(i.price * i.q)}</b></li>`).join("")}${o.asks.map(a => `<li><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div></li>`).join("")}</ul>
+  <dl class="sums">${row("Components price", rs(o.items.reduce((s, i) => s + i.price * i.q, 0)))}${row(o.way === "courier" ? "Courier fee" : w[0], o.way === "courier" ? (!o.items.length ? "To be confirmed" : o.fee ? rs(o.fee) : "Free") : o.way === "ride" ? "Pay the driver" : "Free")}<div class="all"><dt>Total price</dt><dd>${orderTotal(o)}</dd></div></dl>
+  <dl class="sums">${row("Ordered on", day(o.date, true))}${row("Name", esc(o.name))}${row("Phone number", esc(o.phone))}${o.way === "pickup" ? "" : row("Address", esc(o.address))}${row("Payment", "Bank transfer")}${row("Package", w[0])}</dl>
+  <div class="btns"><button class="pill solid" type="button" data-reorder="${o.no}">Reorder</button><button class="pill" type="button" data-editorder="${o.no}">Edit order</button></div><p class="note">Reorder buys the same things again. Edit order makes a new order that you can change first. This order stays as it is.</p></div>`;
+}
+async function loadOrders() {
+  if (!login) return; const token = login;
+  try { const l = (await api("orders", {})).orders; if (token !== login) return; orders = l; ordersError = ""; }
+  catch (e) { if (token !== login) return; if (e.status === 401) return signedOut(false); ordersError = e.message; }
+  if ($("olist")) { drawOrders(); toOrders(); }
+}
+
+/* "See my order history" goes straight to that part of the page */
+function toOrders() { if (wantTopic === "orders" && orders && $("orders")) { wantTopic = null; $("orders").scrollIntoView({behavior: "instant"}); } }
+
+/* an old order as something to buy now: today's products and prices */
+function again(o) {
+  const items = {}, gone = [];
+  for (const i of o.items) if (byId[i.id] && (byId[i.id].stock ?? SHOP.stock) > 0) items[i.id] = i.q; else gone.push(i.name);
+  return {items, asks: [...o.asks], gone};
+}
+/* puts a list in the cart. If other things are in the cart already, the customer decides about them. */
+let mergeThen = null;
+function toCart({items, asks}, then) {
+  const put = keepOld => {
+    if (!keepOld) cart = {items: {}, asks: []};
+    for (const [id, q] of Object.entries(items)) add(id, q); asks.forEach(ask);
+    draft.no = undefined; draft.done = undefined; draft.ready = undefined; keepDraft(); save(); then();
+  };
+  const n = Object.keys(cart.items).length + cart.asks.length;
+  if (!n) return put(false);
+  mergeThen = put;
+  $("policy").innerHTML = `<div class="dt"><h2 id="hpol">Your cart is not empty</h2><p>There ${n === 1 ? "is 1 other item" : `are ${n} other items`} in your cart. What do you want to do?</p><button class="pill solid" type="button" data-merge="">Only this order</button><button class="pill" type="button" data-merge="keep">Add to my cart</button><button class="link" type="button" data-close>Cancel</button></div>`;
+  $("policy").showModal();
+}
+const goTo = hash => { if (location.hash !== hash) history.pushState(null, "", hash); route(); };
+const sayGone = l => l.length ? toast(`${l.join(", ")} ${l.length === 1 ? "is" : "are"} not available now`, 6000) : 0;
+
+/* ---------- edit an old order as a new one: #edit/<order number> ---------- */
+let edit = null;
+try { edit = JSON.parse(sessionStorage.getItem("protolab-edit")); } catch {}
+const keepEdit = () => { try { edit ? sessionStorage.setItem("protolab-edit", JSON.stringify(edit)) : sessionStorage.removeItem("protolab-edit"); } catch {} };
+const editSum = () => Object.entries(edit.items).reduce((s, [id, q]) => s + (byId[id] ? byId[id].price * q : 0), 0);
+function drawEdit() {
+  const no = location.hash.slice(6);
+  if (!me) { backTo = location.hash; return drawAccount(); }
+  if (!edit || edit.no !== no) {
+    const o = orders && orders.find(x => x.no === no);
+    if (o) { const a = again(o); edit = {no, items: a.items, asks: a.asks}; keepEdit(); sayGone(a.gone); }
+    else {
+      $("product").innerHTML = `${crumbs("Edit order", `<a href="#account">My Account</a>`)}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Edit order</h1><p class="sub">${ordersError ? esc(ordersError) : orders ? "We cannot find this order in your account." : "Loading your order..."}</p></section></div>`;
+      if (!orders && !ordersError) loadOrders().then(() => { if (shown === "@edit" && me) drawEdit(); });
+      return;
+    }
+  }
+  const n = Object.keys(edit.items).length + edit.asks.length;
+  $("product").innerHTML = `${crumbs("Edit order", `<a href="#account" data-totopic="orders">My Account</a>`)}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Edit order</h1><p class="sub">This makes a new order with today's prices. Your old order ${no} stays as it is.</p>
+  <ul class="ol">${lines(edit.items, edit.asks, "e")}</ul>${n ? `<dl class="sums"><div class="all"><dt>Components price</dt><dd id="esum">${rs(editSum())}</dd></div></dl>` : `<p class="sub">Nothing is left in this order. Add some components.</p>`}
+  <div class="btns wide"><button class="pill" type="button" data-emore>+ Add more components</button>${n ? `<button class="pill solid" type="button" data-echeckout>Continue to checkout</button>` : ""}</div></section></div>`;
+}
+
+/* clicks in My Account and Edit order */
+async function meDo(act, data, el, done) {
+  if (el) el.disabled = true;
+  try { me = (await api(act, data)).me; keepLogin(); drawWho(); drawCart(); done(); }
+  catch (x) { if (el) el.disabled = false; if (x.status === 401) { signedOut(false); fail("Please sign in again."); } else toast(x.message, 5000); }
+}
+const told = text => { drawMine(); const e = $("saved"); if (e) { e.innerHTML = `${TICK}<span>${text}</span>`; e.hidden = false; e.scrollIntoView({block: "nearest"}); } };
+$("product").addEventListener("click", e => {
+  const link = e.target.closest("[data-totopic]"); if (link) { wantTopic = link.dataset.totopic; return; }
+  const el = e.target.closest("button"); if (!el) return; const d = el.dataset, find1 = no => orders.find(o => o.no === no);
+  const redraw = q => { fitTopics(); const f = q && $("product").querySelector(q); if (f) f.focus(); };
+  if (d.topic) { openTopic(topic === d.topic ? null : d.topic); el.scrollIntoView({block: "nearest"}); }
+  else if ("medit" in d) { editMe = true; redraw("#name"); }
+  else if ("mcancel" in d) { editMe = false; redraw("[data-medit]"); }
+  else if ("anew" in d) { editAddr = "new"; redraw("#address"); }
+  else if (d.aedit) { editAddr = +d.aedit; redraw("#address"); }
+  else if ("acancel" in d) { editAddr = null; redraw("[data-anew]"); }
+  else if (d.amain) meDo("address-main", {id: +d.amain}, el, () => told("Your main address is changed."));
+  else if (d.adel) { if (el.dataset.sure) meDo("address-remove", {id: +d.adel}, el, () => { editAddr = null; told("The address is removed."); }); else { el.dataset.sure = "1"; el.textContent = "Press again to remove"; } }
+  else if ("again" in d) { ordersError = ""; drawOrders(); loadOrders(); }
+  else if (d.order) { openOrder = openOrder === d.order ? null : d.order; drawOrders(); const b = $("product").querySelector(`[data-order="${d.order}"]`); b.focus({preventScroll: true}); b.scrollIntoView({block: "nearest"}); }
+  else if (d.reorder) { const a = again(find1(d.reorder)); if (!Object.keys(a.items).length && !a.asks.length) return toast("These products are not available now", 5000); draft.way = find1(d.reorder).way; toCart(a, () => { goTo("#checkout"); sayGone(a.gone); }); }
+  else if (d.editorder) { edit = null; goTo("#edit/" + d.editorder); }
+  else if (d.eq) { const id = d.id, n = edit.items[id] + +d.eq; if (n < 1) delete edit.items[id]; else edit.items[id] = Math.min(9999, n); keepEdit(); drawEdit(); ($("product").querySelector(`[data-id="${id}"][data-eq="${d.eq}"]`) || $("pn")).focus({preventScroll: true}); }
+  else if (d.eremove) { delete edit.items[d.eremove]; keepEdit(); drawEdit(); $("pn").focus({preventScroll: true}); }
+  else if (d.eunask) { edit.asks.splice(+d.eunask, 1); keepEdit(); drawEdit(); $("pn").focus({preventScroll: true}); }
+  else if ("emore" in d) toCart(edit, () => { edit = null; keepEdit(); freshHome(); setCart(true, true); toast("Your order is in the cart. Add more components, then press Checkout", 5000); });
+  else if ("echeckout" in d) toCart(edit, () => { edit = null; keepEdit(); goTo("#checkout"); });
+});
+$("policy").addEventListener("click", e => { const b = e.target.closest("[data-merge]"); if (b) { $("policy").close(); const f = mergeThen; mergeThen = null; f(!!b.dataset.merge); } });
+$("product").addEventListener("input", e => { const id = e.target.dataset.ecq, n = Math.round(+e.target.value); if (id && n >= 1) { edit.items[id] = Math.min(9999, n); keepEdit(); $("esum").textContent = rs(editSum()); e.target.closest("li").querySelector(".lt").textContent = rs(byId[id].price * edit.items[id]); } });
+$("product").addEventListener("change", e => { const id = e.target.dataset.ecq; if (id) e.target.value = edit.items[id]; });
 function fail(text, box = "err") { const e = $(box); if (e) { e.textContent = text; e.hidden = !text; if (text) e.scrollIntoView({block: "nearest"}); } }
 
 /* what the server can do now: the Google button appears only when it is set up */
@@ -462,22 +602,23 @@ async function ready(m) {
 function enter(d) {
   mode = "in"; signedIn(d); toast(`Welcome, ${me.name.split(" ")[0]}`);
   if (location.hash.startsWith("#reset/")) history.replaceState(null, "", "#account");
-  if (backTo) { location.hash = backTo; backTo = ""; return; }
+  if (backTo) { const to = backTo; backTo = ""; if (isNew) toast("Your account is ready. You are signed in", 5000); if (location.hash === to) route1(); else location.hash = to; return; }
   if (shown === "@account") { drawAccount(); scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); }
 }
 $("product").addEventListener("submit", async e => {
-  e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f)), b = f.querySelector("[type=submit]"), box = f.id === "passForm" || f.id === "delForm" ? "err2" : "err";
+  e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f)), b = f.querySelector("[type=submit]"), box = {passForm: "err2", delForm: "err3", addrForm: "err4"}[f.id] || "err";
   if (b.disabled) return; b.disabled = true; fail("", box);
   try {
     if (f.id === "accForm") {
       const m = f.dataset.mode;
       if (m === "in") enter(await api("login", v));
-      else if (m === "up") enter(await api("signup", v));
+      else if (m === "up") { const d = await api("signup", v); isNew = true; enter(d); }
       else if (m === "reset") enter(await api("reset", {...v, token: location.hash.slice(7)}));
       else { await api("forgot", v); f.outerHTML = `<p class="ok">If there is an account for ${esc(v.email)}, the link is on its way. Check the spam folder too. It works for 30 minutes.</p>`; }
-    } else if (f.id === "detForm") { me = (await api("details", v)).me; keepLogin(); drawWho(); drawCart(); $("pn").textContent = "Hello, " + me.name.split(" ")[0]; toast("Your details are saved"); }
+    } else if (f.id === "detForm") { me = (await api("details", v)).me; keepLogin(); drawWho(); drawCart(); editMe = false; told("Your name and phone number are saved."); }
+    else if (f.id === "addrForm") { me = (await api("address", {...v, ...(f.dataset.id ? {id: +f.dataset.id} : {})})).me; keepLogin(); drawCart(); editAddr = null; told("Your address is saved."); }
     else if (f.id === "orderForm") await placeOrder(v);
-    else if (f.id === "passForm") { const d = await api("password", v); login = d.token; me = d.me; keepLogin(); drawMine(); toast("Your password is saved"); }
+    else if (f.id === "passForm") { const d = await api("password", v); login = d.token; me = d.me; keepLogin(); topic = null; drawMine(); toast("Your new password is saved", 4000); }
     else if (f.id === "delForm") { await api("delete", {password: v.delpass || ""}); mode = "in"; signedOut(true); toast("Your account is deleted", 4000); }
   } catch (x) { if (x.status === 401 && login) { signedOut(false); fail("Please sign in again."); } else fail(x.message, box); }
   b.disabled = false;
@@ -507,8 +648,9 @@ const fee = (w = way()) => w !== "courier" || !Object.keys(cart.items).length ||
 const totalText = () => Object.keys(cart.items).length ? rs(sum() + fee()) : "To be confirmed";   // only requests in the cart: no price yet
 const feeText = w => w === "courier" ? (!Object.keys(cart.items).length ? "To be confirmed" : fee(w) ? rs(fee(w)) : "Free") : w === "ride" ? "Pay the driver" : "Free";
 const val = k => draft[k] ?? (me && me[k]) ?? "";
-const hasSaved = () => !!(me && me.address), useSaved = () => hasSaved() && draft.addr !== "new";
-const place = () => (useSaved() ? [me.address, me.city] : [val("address"), val("city")]).map(s => s.trim()).filter(Boolean).join(", ");
+const hasSaved = () => addrs().length > 0, useSaved = () => hasSaved() && draft.addr !== "new";
+const chosen = () => addrs().find(a => String(a.id) === String(draft.addr)) || addrs()[0];
+const place = () => oneLineAddr(useSaved() ? chosen() : {address: draft.address, city: draft.city, postal: draft.postal});
 function newNumber() {
   const d = new Date(), two = n => String(n).padStart(2, "0");
   return `PL-${two(d.getFullYear() % 100)}${two(d.getMonth() + 1)}${two(d.getDate())}-${1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000}`;
@@ -519,19 +661,22 @@ const sums = () => `<dl class="sums"><div><dt>Components price</dt><dd>${rs(sum(
 const trial = SHOP.preview ? `<p class="trial">Test site. Prices and the courier fee are samples and orders are not open yet.</p>` : "";
 
 function drawCheckout() {
+  if (shown === "@checkout/placed" && draft.done) return drawPlaced();
   if (shown === "@checkout" || !hasOrder()) return drawCheck();
   if (shown === "@checkout/placed" && draft.ready) return drawPlaced();
   if (!draft.no) { draft.no = newNumber(); keepDraft(); }
   drawDetails();
 }
+/* the rows of an order that can be changed. k: "" works on the cart, "e" on the order being edited */
+const lines = (items, asks, k = "") => `${Object.entries(items).map(([id, q]) => { const p = byId[id], n = p.name; return `<li>${cartPic(p)}<div class="nn"><a class="nm" href="#p/${id}">${n}</a><small>${rs(p.price)} each</small></div>
+    <div class="qty"><button type="button" data-${k}q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-${k}cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-${k}q="1" data-id="${id}" aria-label="One more ${n}">+</button></div>
+    <b class="lt">${rs(p.price * q)}</b><button class="x" type="button" data-${k}remove="${id}" aria-label="Remove ${n}">${X}</button></li>`; }).join("")}
+    ${asks.map((a, i) => `<li class="req"><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div><button class="x" type="button" data-${k}unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}`;
 function drawCheck() {
   if (!hasOrder()) { $("product").innerHTML = `${crumbs("Checkout")}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Your cart is empty</h1><p class="sub">Add some components first, then come back to check out.</p><a class="pill solid" href="#top" data-home>Go to the shop</a></section></div>`; return; }
   const left = SHOP.freeDelivery - sum();
   $("product").innerHTML = `${crumbs("Checkout")}<div class="co">${steps(0)}<section class="card"><h1 id="pn" tabindex="-1">Check your order</h1><p class="sub">${plural(Object.keys(cart.items).length + cart.asks.length, "item")} in your cart. You can still change them here.</p>
-  <ul class="ol">${Object.entries(cart.items).map(([id, q]) => { const p = byId[id], n = p.name; return `<li>${cartPic(p)}<div class="nn"><a class="nm" href="#p/${id}">${n}</a><small>${rs(p.price)} each</small></div>
-    <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-q="1" data-id="${id}" aria-label="One more ${n}">+</button></div>
-    <b class="lt">${rs(p.price * q)}</b><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button></li>`; }).join("")}
-    ${cart.asks.map((a, i) => `<li class="req"><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div><button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}</ul>
+  <ul class="ol">${lines(cart.items, cart.asks)}</ul>
   <div id="sums">${sums()}</div><p class="sub" id="left">${leftText()}</p><a class="pill solid big1" href="#checkout/details">Confirm order</a>${trial}</section></div>`;
 }
 const leftText = () => { const left = SHOP.freeDelivery - sum(); return way() !== "courier" ? "" : left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."; };
@@ -546,8 +691,8 @@ function drawDetails() {
   <form id="orderForm">
   <section class="card"><h2>1. Your address</h2>${me ? `<p class="sub">Signed in as ${esc(me.email)}</p>` : `<p class="sub">Have an account? <button class="link" type="button" data-coin>Sign in</button> and we fill this for you. You can also order without one.</p>`}
     <div class="two2">${field("name", "Name", `autocomplete="name" maxlength="80" required`, val("name"))}${field("phone", "Phone number", `type="tel" autocomplete="tel" maxlength="30" required`, val("phone"))}</div>
-    <div id="addrBox">${hasSaved() ? `<div class="opts" role="radiogroup" aria-label="Delivery address">${opt("addr", "saved", useSaved(), "My saved address", esc([me.address, me.city].filter(Boolean).join(", ")))}${opt("addr", "new", !useSaved(), "Another address", "Send this order to a different place.")}</div>` : ""}
-    <div class="two2" id="newAddr">${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, draft.address ?? "")}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, draft.city ?? (hasSaved() ? "" : val("city")))}</div>
+    <div id="addrBox">${hasSaved() ? `<div class="opts" role="radiogroup" aria-label="Delivery address">${addrs().map(a => opt("addr", a.id, useSaved() && a === chosen(), a.main ? "Main address" : "Saved address", esc(oneLineAddr(a)))).join("")}${opt("addr", "new", !useSaved(), "Another address", "Send this order to a different place.")}</div>` : ""}
+    <div class="two2" id="newAddr">${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, draft.address ?? "")}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, draft.city ?? "")}${field("postal", "Postal code", `autocomplete="postal-code" inputmode="numeric" maxlength="12"`, draft.postal ?? "")}</div>
     ${me ? `<label class="tick" id="saveBox"><input type="checkbox" name="save"${hasSaved() ? "" : " checked"}> Save this address to my account</label>` : ""}</div></section>
   <section class="card"><h2>2. Payment</h2><div class="opts">${opt("pay", "bank", true, "Bank transfer", "Send the total price to our bank account.")}</div>
     <dl class="bank">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : "<em>Will be added soon</em>"}</dd></div>`).join("")}<div><dt>Reference</dt><dd>${draft.no}</dd></div></dl>
@@ -563,12 +708,13 @@ function fitDetails() {
   $("address").required = $("city").required = typed;
   $("facts").innerHTML = facts(); $("sums").innerHTML = sums();
 }
-/* Orders do not reach the shop yet (next update). Until then this page must not say "received". */
+/* An order of a signed-in customer is kept in the order history. The shop gets no message yet (next update), so this page must not say "received". */
 function drawPlaced() {
-  $("product").innerHTML = `${crumbs("Place order", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(2)}<section class="card"><h1 id="pn" tabindex="-1">Online orders open soon</h1>
-  <p class="ok">Your order was <b>not sent</b> to the shop, because this is still a test site. Please do not pay yet. To buy now, call us on <a href="${$("tel").href}">${esc(SHOP.phone)}</a>. Your cart is still here.</p>
-  <dl class="sums plain">${facts()}<div><dt>Payment</dt><dd>Bank transfer</dd></div><div><dt>Package</dt><dd>${WAYS[way()][0]}</dd></div></dl>
-  <p class="two3"><a class="pill" href="#checkout/details">Change details</a><a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
+  const o = draft.done, row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, call = `<a href="${$("tel").href}">${esc(SHOP.phone)}</a>`;
+  $("product").innerHTML = `${crumbs("Place order", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(2)}<section class="card"><h1 id="pn" tabindex="-1">${o ? "Your order is saved" : "Online orders open soon"}</h1>
+  <p class="ok">${o ? `You can see it in My Account, under Order history. But this is still a test site, so the shop <b>did not get it</b>. Please do not pay yet. To buy now, call us on ${call}.` : `Your order was <b>not sent</b> to the shop, because this is still a test site. Please do not pay yet. To buy now, call us on ${call}. Your cart is still here.`}</p>
+  <dl class="sums plain">${o ? row("Order number", o.no) + row("Total price", orderTotal(o)) + row("Name", esc(o.name)) + row("Phone number", esc(o.phone)) + (o.way === "pickup" ? "" : row("Address", esc(o.address))) : facts()}${row("Payment", "Bank transfer")}${row("Package", WAYS[o ? o.way : way()][0])}</dl>
+  <p class="two3">${o ? `<a class="pill" href="#account" data-totopic="orders">See my order history</a>` : `<a class="pill" href="#checkout/details">Change details</a>`}<a class="pill solid" href="#top" data-home>Back to the shop</a></p></section></div>`;
 }
 $("product").addEventListener("input", e => {
   const t = e.target, id = t.dataset.cq, n = Math.round(+t.value);
@@ -582,8 +728,18 @@ async function placeOrder(v) {
   if (!v.name.trim()) { $("name").focus(); throw new Error("Please write your name."); }
   if (v.phone.replace(/\D/g, "").length < 9) { $("phone").focus(); throw new Error("Please check the phone number. We call you on it about the order."); }
   if ($("address").required && !place()) { $("address").focus(); throw new Error("Please write the delivery address."); }
-  if (me && v.save && $("address").required) try { me = (await api("details", {name: v.name, phone: v.phone, address: v.address, city: v.city})).me; draft.addr = "saved"; delete draft.address; delete draft.city; keepLogin(); drawWho(); drawCart(); } catch {}   // the order matters more than saving the address
-  draft.ready = true; keepDraft(); location.hash = "#checkout/placed";
+  if (me && !me.phone) try { me = (await api("details", {name: me.name, phone: v.phone})).me; } catch {}   // the order matters more than saving these
+  if (me && v.save && $("address").required) try {
+    const had = addrs().map(a => a.id); me = (await api("address", {address: v.address, city: v.city, postal: v.postal})).me;
+    draft.addr = addrs().find(a => !had.includes(a.id)).id; delete draft.address; delete draft.city; delete draft.postal;
+  } catch {}
+  if (!me) { draft.ready = true; keepDraft(); return goTo("#checkout/placed"); }
+  keepLogin(); drawWho();
+  let order;
+  try { ({order} = await api("order", {no: draft.no, items: Object.entries(cart.items).map(([id, q]) => ({id, name: byId[id].name, price: byId[id].price, q})), asks: cart.asks, fee: fee(), way: way(), name: v.name, phone: v.phone, address: way() === "pickup" ? "" : place()})); }
+  catch (x) { keepDraft(); drawDetails(); throw x; }
+  draft = {done: order}; keepDraft(); orders = orders && [order, ...orders.filter(o => o.no !== order.no)];
+  goTo("#checkout/placed"); cart = {items: {}, asks: []}; save();
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-coin]")) { backTo = "#checkout/details"; mode = "in"; location.hash = "#account"; } });
 

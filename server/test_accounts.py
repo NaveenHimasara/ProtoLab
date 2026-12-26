@@ -32,6 +32,14 @@ class Mail(socketserver.StreamRequestHandler):
 threading.Thread(target=socketserver.ThreadingTCPServer(("127.0.0.1", MAIL), Mail).serve_forever, daemon=True).start()
 
 env = {**os.environ, "PORT": str(PORT), "DATA_DIR": f"{tmp}/data", "ORIGINS": O, "SHOP_URL": O + "/", "GOOGLE_CLIENT_ID": "client-1", "GOOGLE_KEYS": "file:///" + f"{tmp}/keys.json".replace("\\", "/").lstrip("/"), "SMTP_USER": "shop@test", "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(MAIL)}
+# a database from before the address list: the upgrade must keep everything
+os.makedirs(f"{tmp}/data"); old_db = sqlite3.connect(f"{tmp}/data/accounts.db")
+old_db.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT, google TEXT UNIQUE, proven INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
+CREATE TABLE sessions(hash TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, ends INTEGER NOT NULL);
+INSERT INTO users(id,email,name,phone,address,city,created) VALUES(1,'old@example.com','Old','0711111111','1 Old Rd','Matara',1700000000),(2,'bare@example.com','Bare','','','',1700000000);""")
+import hashlib
+for i in (1, 2): old_db.execute("INSERT INTO sessions VALUES(?,?,?)", (hashlib.sha256(b"tok%d" % i).hexdigest(), i, int(time.time()) + 9e6))
+old_db.commit(); old_db.close()
 srv = subprocess.Popen([sys.executable, "-I", f"{here}/accounts.py"], env=env)
 
 
@@ -73,6 +81,25 @@ try:
     ok("another customer sees nothing of the first", call("sync", {}, TB)[1]["items"] == {})
     ok("details saved", call("details", {"name": "Nimal S", "phone": "+94 71 234 5678", "address": "12 'Main' <Rd>", "city": "Galle"}, T)[1]["me"]["address"] == "12 'Main' <Rd>" and call("details", {"name": "N", "phone": "call me"}, T)[0] == 400)
     ok("strange requests get a clean answer", call("login", raw=b"{{{")[0] == 400 and call("login", raw=b"[]")[0] == 400 and call("login", {"email": "a@b.co"}, ctype="text/plain")[0] == 400 and call("nothing")[0] == 404 and call("login", raw=b"x" * 70000)[0] == 413)
+    # upgrade, addresses
+    m, m2 = call("sync", {}, "tok1")[1]["me"], call("sync", {}, "tok2")[1]["me"]
+    ok("customers from before keep their address", [(a["address"], a["city"], a["main"]) for a in m["addresses"]] == [("1 Old Rd", "Matara", 1)] and m["phone"] == "0711111111" and m["since"] == 1700000000 and m2["addresses"] == [])
+    ok("a page from before still saves", call("details", {"name": "Old", "phone": "0711111111", "address": "2 Old Rd", "city": "Matara"}, "tok1")[1]["me"]["addresses"][0]["address"] == "2 Old Rd" and len(call("details", {"name": "Old 2", "phone": ""}, "tok1")[1]["me"]["addresses"]) == 1)
+    a = call("address", {"address": "5 Lake St", "city": "Kandy", "postal": "20000"}, "tok1")[1]["me"]["addresses"]
+    ok("second address", len(a) == 2 and a[1]["postal"] == "20000" and not a[1]["main"])
+    b = call("address-main", {"id": a[1]["id"]}, "tok1")[1]["me"]; ok("main address changes", b["addresses"][0]["city"] == "Kandy" and b["city"] == "Kandy" and sum(x["main"] for x in b["addresses"]) == 1)
+    ok("address edited", call("address", {"id": a[1]["id"], "address": "6 Lake St", "city": "Kandy", "postal": ""}, "tok1")[1]["me"]["address"] == "6 Lake St")
+    ok("nobody touches another customer's address", all(call(x, {"id": a[1]["id"], "address": "mine now"}, TB)[0] == 404 for x in ("address", "address-main", "address-remove")) and call("sync", {}, "tok1")[1]["me"]["address"] == "6 Lake St")
+    b = call("address-remove", {"id": a[1]["id"]}, "tok1")[1]["me"]["addresses"]; ok("removing the main one makes another main", len(b) == 1 and b[0]["main"] == 1)
+    ok("bad addresses refused", all(call("address", x, "tok1")[0] in (400, 404) for x in ({"address": " "}, {"address": "x", "postal": "<b>"}, {"address": "x", "id": "1"}, {"address": "x", "id": True}, {"address": ["x"]})))
+    ok("at most 10 addresses", [call("address", {"address": f"{i} St"}, "tok2")[0] for i in range(11)] == [200] * 10 + [400])
+    # orders
+    R = {"no": "PL-261226-1234", "items": [{"id": "uno", "name": "Uno", "price": 1950, "q": 2}, {"id": "led", "name": "LED", "price": 5.5, "q": 3}], "asks": ["2 x LM317"], "fee": 450, "way": "courier", "name": "Old", "phone": "0711111111", "address": "1 <b> Rd"}
+    s, c, _ = call("order", R, "tok1"); ok("order kept, total worked out here", s == 200 and c["order"]["total"] == 4366.5 and c["order"]["status"] == "test" and c["order"]["no"] == R["no"])
+    call("order", R, "tok1"); o = call("orders", {}, "tok1")[1]["orders"]; ok("sent twice is kept once", len(o) == 1 and o[0]["items"][1]["q"] == 3 and o[0]["address"] == "1 <b> Rd")
+    s, c, _ = call("order", {**R, "way": "pickup", "address": "", "fee": 0}, TB); ok("a number in use by somebody else gets a new one", s == 200 and c["order"]["no"] != R["no"] and c["order"]["no"].startswith("PL-261226-") and call("orders", {}, "tok1")[1]["orders"] == o)
+    ok("nobody sees another customer's orders", len(call("orders", {}, TB)[1]["orders"]) == 1 and call("orders", {}, "tok2")[1]["orders"] == [] and call("orders")[0] == 401 and call("order", R)[0] == 401)
+    ok("bad orders refused", all(call("order", {**R, "no": "PL-261226-7777", **x}, "tok1")[0] == 400 for x in ({"items": [], "asks": []}, {"items": [{"id": "uno", "price": -1, "q": 1}]}, {"items": [{"id": "uno", "price": 1, "q": 0}]}, {"items": [{"id": "uno", "price": "1", "q": 1}]}, {"items": ["uno"]}, {"items": [{"id": 5, "price": 1, "q": 1}]}, {"asks": [5]}, {"no": "x"}, {"way": "drone"}, {"address": ""}, {"phone": ""}, {"fee": float("nan")}, {"items": {}})) and len(call("orders", {}, "tok1")[1]["orders"]) == 1)
     # password change
     ok("password change needs the old one", call("password", {"old": "nope", "password": "green-door-12"}, T)[0] == 403)
     s, c, _ = call("password", {"old": P, "password": "green-door-12"}, T); T3 = c["token"]
@@ -105,6 +132,7 @@ try:
     t0 = time.time(); [t.start() for t in th]; [t.join() for t in th]; ok(f"12 customers at the same moment ({time.time() - t0:.1f} s)", got == [200] * 12)
     db = sqlite3.connect(f"{tmp}/data/accounts.db"); dump = "\n".join(db.iterdump()); db.close()
     ok("no password or token readable in the database", not any(x in dump for x in (P, "red-chair", T4, G, k)) and "b@example.com" not in dump)
+    ok("a deleted account leaves no address or order", dump.count('INSERT INTO "orders"') == 1)
     ok("daily backup made", any(f.endswith(".db") for f in os.listdir(f"{tmp}/data/backups")))
 finally:
     srv.kill()

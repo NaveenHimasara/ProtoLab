@@ -96,7 +96,7 @@ const PRODUCTS = [
 
 /* Texts behind the footer links. DRAFTS: read them and change them to your real rules before the shop opens. */
 const POLICIES = {
-  privacy: ["Privacy Policy", ["Without an account, your cart and favourites are saved only in your own browser.", "With an account, we keep your name, email, phone, address, cart and favourites on our own server. Your password is stored only in a scrambled form that we cannot read.", "You can delete your account at any time on the My Account page. Safety copies are removed after 14 days.", "An item list or Excel sheet that you add is read on your device. It is not uploaded to us.", "We see your order only when you send it to us. We use it to prepare and deliver that order."]],
+  privacy: ["Privacy Policy", ["Without an account, your cart and favourites are saved only in your own browser.", "With an account, we keep your name, email, phone, addresses, cart, favourites and order history on our own server. Your password is stored only in a scrambled form that we cannot read.", "You can delete your account at any time on the My Account page. Safety copies are removed after 14 days.", "An item list or Excel sheet that you add is read on your device. It is not uploaded to us.", "We use your order only to prepare and deliver it."]],
   returns: ["Return Policy", ["You can return a product within 5 days.", "You get your money back or a replacement.", "Contact us before you send a product back."]],
   terms: ["Terms and Conditions", ["Prices are in Sri Lankan rupees.", "We confirm the stock, the total and the delivery cost before you pay.", "Items marked as a request are not part of the order until we confirm the price."]]
 };

@@ -1,4 +1,4 @@
-"""ProtoLab customer accounts: sign-in, saved details, shared cart and favourites.
+"""ProtoLab customer accounts: sign-in, saved details and addresses, shared cart, favourites and order history.
 
 Only the Python standard library and one SQLite file. It listens on 127.0.0.1;
 Tailscale Funnel gives it its public https address. Settings come from environment
@@ -28,7 +28,27 @@ CREATE TABLE IF NOT EXISTS resets(hash TEXT PRIMARY KEY, user INTEGER NOT NULL R
 CREATE TABLE IF NOT EXISTS cart(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, item TEXT NOT NULL, qty INTEGER NOT NULL, PRIMARY KEY(user, item));
 CREATE TABLE IF NOT EXISTS asks(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, text TEXT NOT NULL, PRIMARY KEY(user, text));
 CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, item TEXT NOT NULL, PRIMARY KEY(user, item));
+CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  address TEXT NOT NULL, city TEXT NOT NULL DEFAULT '', postal TEXT NOT NULL DEFAULT '', main INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS addresses_user ON addresses(user);
+CREATE TABLE IF NOT EXISTS orders(no TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  created INTEGER NOT NULL, total REAL NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS orders_user ON orders(user, created);
 """
+
+
+def upgrade(db):
+    """Version 1: every customer can have several addresses. The one address of before becomes the main one."""
+    if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("ALTER TABLE users ADD COLUMN updated INTEGER NOT NULL DEFAULT 0")
+            db.execute("INSERT INTO addresses(user,address,city,main) SELECT id,address,city,1 FROM users WHERE address<>'' OR city<>''")
+            db.execute("PRAGMA user_version=1")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
 
 class Problem(Exception):
@@ -181,16 +201,19 @@ ITEM = re.compile(r"[a-z0-9_-]{1,40}")
 
 
 # ---------- the actions ----------
-def profile(u):
-    return {"email": u["email"], "name": u["name"], "phone": u["phone"], "address": u["address"], "city": u["city"],
-            "google": bool(u["google"]), "password": bool(u["pass"])}
+def profile(db, uid):
+    u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    rows = [dict(r) for r in db.execute("SELECT id, address, city, postal, main FROM addresses WHERE user=? ORDER BY main DESC, id", (uid,))]
+    first = rows[0] if rows else {"address": "", "city": ""}
+    return {"email": u["email"], "name": u["name"], "phone": u["phone"], "address": first["address"], "city": first["city"], "addresses": rows,
+            "since": u["created"], "updated": u["updated"], "google": bool(u["google"]), "password": bool(u["pass"])}
 
 
 def start_session(db, user):
     token, now = secrets.token_urlsafe(32), int(time.time())
     db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), user, now + SESSION))
     db.execute("DELETE FROM sessions WHERE ends<? OR (user=? AND hash NOT IN (SELECT hash FROM sessions WHERE user=? ORDER BY ends DESC, rowid DESC LIMIT 10))", (now, user, user))
-    return {"token": token, "me": profile(db.execute("SELECT * FROM users WHERE id=?", (user,)).fetchone())}
+    return {"token": token, "me": profile(db, user)}
 
 
 def signup(db, d, ip, _):
@@ -233,7 +256,8 @@ def google(db, d, ip, _):
             raise Problem("This email belongs to another Google account.", 409)
         if not u["proven"]:   # somebody typed this email but never showed it is theirs: that password must not stay
             db.execute("DELETE FROM sessions WHERE user=?", (u["id"],))
-            db.execute("UPDATE users SET pass=NULL, phone='', address='', city='' WHERE id=?", (u["id"],))
+            db.execute("DELETE FROM addresses WHERE user=?", (u["id"],))
+            db.execute("UPDATE users SET pass=NULL, phone='' WHERE id=?", (u["id"],))
         db.execute("UPDATE users SET google=?, proven=1 WHERE id=?", (c["sub"], u["id"]))
         return start_session(db, u["id"])
     cur = db.execute("INSERT INTO users(email,google,proven,name,created) VALUES(?,?,1,?,?)", (email, c["sub"], str(c.get("name", ""))[:80], int(time.time())))
@@ -298,7 +322,7 @@ def sync(db, d, ip, u):
         raise
     rows = lambda q: db.execute(q + " WHERE user=? ORDER BY rowid", (uid,)).fetchall()
     return {"items": {r["item"]: r["qty"] for r in rows("SELECT item, qty FROM cart")}, "favs": [r["item"] for r in rows("SELECT item FROM favs")],
-            "asks": [r["text"] for r in rows("SELECT text FROM asks")], "me": profile(u)}
+            "asks": [r["text"] for r in rows("SELECT text FROM asks")], "me": profile(db, uid)}
 
 
 def save_details(db, d, ip, u):
@@ -307,8 +331,95 @@ def save_details(db, d, ip, u):
         raise Problem("Please enter your name.")
     if phone and not (re.fullmatch(r"[\d\s()+-]+", phone) and 7 <= len(re.sub(r"\D", "", phone)) <= 15):
         raise Problem("Please check the phone number.")
-    db.execute("UPDATE users SET name=?, phone=?, address=?, city=? WHERE id=?", (name, phone, text(d, "address", 300), text(d, "city", 80), u["id"]))
-    return {"me": profile(db.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone())}
+    db.execute("UPDATE users SET name=?, phone=?, updated=? WHERE id=?", (name, phone, int(time.time()), u["id"]))
+    if text(d, "address", 300):     # a page from before the address list, still open somewhere
+        put_address(db, u["id"], {**d, "id": (db.execute("SELECT id FROM addresses WHERE user=? AND main=1", (u["id"],)).fetchone() or [None])[0]})
+    return {"me": profile(db, u["id"])}
+
+
+def put_address(db, uid, d):
+    address, city, postal, key = text(d, "address", 300), text(d, "city", 80), text(d, "postal", 12), d.get("id")
+    if not address:
+        raise Problem("Please write the address.")
+    if postal and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 -]{2,11}", postal):
+        raise Problem("Please check the postal code.")
+    if key is None:
+        n = db.execute("SELECT COUNT(*) FROM addresses WHERE user=?", (uid,)).fetchone()[0]
+        if n >= 10:
+            raise Problem("You can keep 10 addresses. Please remove one first.")
+        db.execute("INSERT INTO addresses(user,address,city,postal,main) VALUES(?,?,?,?,?)", (uid, address, city, postal, int(n == 0)))
+    elif type(key) is not int or not db.execute("UPDATE addresses SET address=?, city=?, postal=? WHERE id=? AND user=?", (address, city, postal, key, uid)).rowcount:
+        raise Problem("This address is not there any more.", 404)
+    db.execute("UPDATE users SET updated=? WHERE id=?", (int(time.time()), uid))
+
+
+def save_address(db, d, ip, u):
+    put_address(db, u["id"], d)
+    return {"me": profile(db, u["id"])}
+
+
+def address_of(db, d, uid):
+    if type(d.get("id")) is not int or not db.execute("SELECT 1 FROM addresses WHERE id=? AND user=?", (d["id"], uid)).fetchone():
+        raise Problem("This address is not there any more.", 404)
+    return d["id"]
+
+
+def main_address(db, d, ip, u):
+    db.execute("UPDATE addresses SET main=(id=?) WHERE user=?", (address_of(db, d, u["id"]), u["id"]))
+    return {"me": profile(db, u["id"])}
+
+
+def remove_address(db, d, ip, u):
+    db.execute("DELETE FROM addresses WHERE id=?", (address_of(db, d, u["id"]),))
+    db.execute("UPDATE addresses SET main=1 WHERE id=(SELECT id FROM addresses WHERE user=? ORDER BY main DESC, id LIMIT 1)", (u["id"],))
+    return {"me": profile(db, u["id"])}
+
+
+WAYS = {"courier", "ride", "pickup"}
+
+
+def money(v):
+    if type(v) not in (int, float) or not 0 <= v <= 1e7:
+        raise Problem("Something is wrong with the order.")
+    return round(v, 2)
+
+
+def place_order(db, d, ip, u):
+    """Keeps the order in the customer's history. The prices come from the browser: check them before an order counts as real."""
+    items, asks, no = d.get("items"), d.get("asks", []), text(d, "no", 20)
+    if not (isinstance(items, list) and isinstance(asks, list) and 0 < len(items) + len(asks) <= 400 and re.fullmatch(r"PL-\d{6}-\d{4}", no) and d.get("way") in WAYS):
+        raise Problem("Something is wrong with the order.")
+    limit(f"or{u['id']}", 30, 3600)
+    clean = []
+    for i in items:
+        if not isinstance(i, dict) or not isinstance(i.get("id"), str) or not ITEM.fullmatch(i["id"]) or type(i.get("q")) is not int or not 1 <= i["q"] <= 9999:
+            raise Problem("Something is wrong with the order.")
+        clean.append({"id": i["id"], "name": text(i, "name", 120), "price": money(i.get("price")), "q": i["q"]})
+    if not all(isinstance(a, str) for a in asks):
+        raise Problem("Something is wrong with the order.")
+    fee, name, phone, address = money(d.get("fee", 0)), text(d, "name", 80), text(d, "phone", 30), text(d, "address", 420)
+    if not name or not phone or (d["way"] != "pickup" and not address):
+        raise Problem("Please add your name, phone number and address.")
+    total = round(sum(i["price"] * i["q"] for i in clean) + fee, 2)
+    body = json.dumps({"items": clean, "asks": [a[:120] for a in asks], "fee": fee, "way": d["way"], "pay": "bank", "name": name, "phone": phone, "address": address})
+    if db.execute("SELECT COUNT(*) FROM orders WHERE user=?", (u["id"],)).fetchone()[0] >= 1000:
+        raise Problem("Your order history is full. Please contact the shop.")
+    for _ in range(20):
+        # the same number from the same customer is the same order sent twice (a slow line): it is kept once
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,'test',?) ON CONFLICT(no) DO UPDATE SET total=excluded.total, body=excluded.body WHERE user=excluded.user AND status='test'", (no, u["id"], int(time.time()), total, body))
+        row = db.execute("SELECT * FROM orders WHERE no=? AND user=?", (no, u["id"])).fetchone()
+        if row:
+            return {"order": order_of(row)}
+        no = no[:10] + str(1000 + secrets.randbelow(9000))
+    raise Problem("Please try again.", 503)
+
+
+def order_of(r):
+    return {"no": r["no"], "date": r["created"], "total": r["total"], "status": r["status"], **json.loads(r["body"])}
+
+
+def list_orders(db, d, ip, u):
+    return {"orders": [order_of(r) for r in db.execute("SELECT * FROM orders WHERE user=? ORDER BY created DESC, rowid DESC LIMIT 100", (u["id"],))]}
 
 
 def change_password(db, d, ip, u):
@@ -334,7 +445,8 @@ def delete_account(db, d, ip, u):
 
 
 OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset}
-SIGNED_IN = {"sync": sync, "details": save_details, "password": change_password, "logout": logout, "delete": delete_account}
+SIGNED_IN = {"sync": sync, "details": save_details, "address": save_address, "address-main": main_address, "address-remove": remove_address,
+             "order": place_order, "orders": list_orders, "password": change_password, "logout": logout, "delete": delete_account}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -438,6 +550,7 @@ if __name__ == "__main__":
     db = connect()
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
+    upgrade(db)
     db.close()
     threading.Thread(target=backups, daemon=True).start()
     ThreadingHTTPServer.daemon_threads = True
