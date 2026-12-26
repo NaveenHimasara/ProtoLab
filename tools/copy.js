@@ -10,6 +10,6 @@ const base = process.argv[2] || fs.readFileSync(path.join(root, "js/data.js"), "
     const file = path.join(root, "img", i.id + ".webp"), sum = b => createHash("sha256").update(b).digest("hex").slice(0, 40);
     if (fs.existsSync(file) && i.picture.startsWith(sum(fs.readFileSync(file)))) i.here = 1;   // this picture is on the site itself, which is faster
   }
-  fs.writeFileSync(path.join(root, "js/products.js"), "/* Made by tools/copy.js from the ERP. Do not edit: change the items in the ERP. */\nconst COPY = {\"categories\": [\n" + d.categories.map(c => JSON.stringify(c)).join(",\n") + "\n], \"items\": [\n" + d.items.map(i => JSON.stringify(i)).join(",\n") + "\n]};\n");
+  fs.writeFileSync(path.join(root, "js/products.js"), "/* Made by tools/copy.js from the ERP. Do not edit: change the items in the ERP. */\nconst COPY = {\"categories\": [\n" + d.categories.map(c => JSON.stringify(c)).join(",\n") + "\n], \"items\": [\n" + d.items.map(i => JSON.stringify(i)).join(",\n") + "\n], \"settings\": " + JSON.stringify(d.settings) + "};\n");
   console.log(d.categories.length, "categories,", d.items.length, "items,", d.items.filter(i => i.here).length, "pictures on the site");
 })();

@@ -1,4 +1,5 @@
-/* ProtoLab shop settings. Items, prices, stock and categories are not here: they come from the ERP (staff office). */
+/* ProtoLab shop settings. Phone, email, bank details, courier charge and free delivery are only the start values:
+   change them in the staff office, Web settings. Items, prices, stock and categories are not here: they come from the ERP (staff office). */
 
 const SHOP = {
   phone: "(+94) 71 361 0291",
@@ -11,7 +12,7 @@ const SHOP = {
   social: {facebook: "", instagram: "", youtube: "", x: ""},
   cards: true,    // Visa and Mastercard logos in the footer. Set false if you do not take cards.
   freeDelivery: 25000,  // rupees
-  courier: 450,   // SAMPLE: courier fee in rupees, for orders under freeDelivery
+  courier: 450,   // courier fee in rupees, for orders under freeDelivery
   bank: {bank: "", branch: "", name: "", number: ""},  // shown at checkout for bank transfers. Empty lines say "Will be added soon".
   accounts: "https://hgnhimasara.tail9f2b5a.ts.net:10000/protolab",   // address of the account server (server/accounts.py). The live products come from here too. Empty: accounts are closed.
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.

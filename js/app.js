@@ -26,6 +26,7 @@ function setShop(d, known) {
     PRODUCTS.push({...i, stock: known ? i.stock : undefined, cats: i.cats.map(c => cats[c]).filter(Boolean), photo: !i.picture ? "favicon.svg" : here[i.id] === i.picture ? `img/${i.id}.webp` : `${SHOP.accounts}/picture/${i.picture}`});
     words.push(norm(`${i.name} ${i.full} ${i.tags} ${i.spec}`).split(" "));
   }
+  if (d.settings) for (const k of ["phone", "email", "courier", "freeDelivery", "bank"]) SHOP[k] = d.settings[k];      // from Web settings in the staff office
   byId = Object.fromEntries(PRODUCTS.map(p => [p.id, p]));
   for (const p of PRODUCTS) p.with = p.with.filter(w => byId[w]);
 }
@@ -80,10 +81,7 @@ const find = q => { const all = PRODUCTS.map(p => [score(p, q), p]).filter(r => 
 
 /* ---------- top of the page ---------- */
 $("hours").textContent = SHOP.hours;
-$("mail").href = "mailto:" + SHOP.email; $("mail").querySelector("span").textContent = SHOP.email;
-$("tel").href = "tel:" + SHOP.phone.replace(/[^\d+]/g, ""); $("tel").querySelector("span").textContent = SHOP.phone;
 if (SHOP.map) { $("map").href = SHOP.map; $("map").target = "_blank"; $("map").rel = "noopener"; }
-$("free").textContent = rs(SHOP.freeDelivery);
 
 /* ---------- categories: a list of sub-categories opens under the mouse; a press opens the category page #c/<path> ---------- */
 const catLink = (c, more = "") => `<a href="#c/${c.path}"${more}>${esc(c.name)}`;
@@ -294,7 +292,7 @@ function drawCart(follow = true) {
   if (shown === "@checkout" || (shown === "@checkout/details" && (!hasOrder() || tooMany()))) drawCheck(); else if ($("orderForm")) fitDetails();
 }
 function drawPay() {
-  const left = SHOP.freeDelivery - sum();
+  const left = toFree();
   $("pay").hidden = !Object.keys(cart.items).length && !cart.asks.length;
   $("pay").innerHTML = `<p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
     ${me ? `<a class="to" href="#account">${me.address || me.city ? `Deliver to: ${esc([me.address, me.city].filter(Boolean).join(", "))}` : "Add your delivery address"}</a>` : ""}
@@ -581,10 +579,11 @@ const drawOrders = () => { const open = (orders || []).filter(isOpen), old = (or
   : old.length ? `<div class="hist">${old.map(orderRow).join("")}</div>` : `<p class="sub">${open.length ? "Your order comes here when it is finished." : "You have no orders yet. When you place an order, it is kept here."}</p>`; };
 
 /* an order that is not finished stays in "Current orders", with the steps the shop has done. The staff office changes the status. */
-const LEVEL = {new: 0, confirmed: 0, paid: 1, packed: 2}, isOpen = o => o.status in LEVEL;
+const bankRows = () => [["Bank", SHOP.bank.bank], ["Branch", SHOP.bank.branch], ["Account name", SHOP.bank.name], ["Account number", SHOP.bank.number]];
+const LEVEL = {test: 0, new: 0, confirmed: 0, paid: 1, packed: 2}, isOpen = o => o.status in LEVEL;
 const LAST = {courier: "Given to the courier", ride: "Picked up by the rider"};      // store pickup has no such step
 function track(o) {
-  const at = LEVEL[o.status], done = o.steps || {}, bank = [["Bank", SHOP.bank.bank], ["Branch", SHOP.bank.branch], ["Account name", SHOP.bank.name], ["Account number", SHOP.bank.number]].filter(x => x[1]);
+  const at = LEVEL[o.status], done = o.steps || {}, bank = bankRows().filter(x => x[1]);
   const list = [["Order placed", o.date], ["Payment confirmed", done.paid], [o.way === "pickup" ? "Ready to collect" : "Package packed", done.packed], ...(LAST[o.way] ? [[LAST[o.way]]] : [])];
   const say = at === 0 ? ["Waiting for your payment", `We check your order and call you first. Then pay by bank transfer and write the order number ${o.no} with it.`]
     : at === 1 ? ["Your payment is confirmed", "We are packing your order now."]
@@ -779,7 +778,7 @@ function newNumber() {
 const steps = n => `<ol class="steps">${["Check order", "Address and payment", "Place order"].map((t, i) => `<li${i === n ? ` aria-current="step"` : i < n ? ` class="done"` : ""}><i>${i < n ? TICK : i + 1}</i><span>${t}</span></li>`).join("")}</ol>`;
 const sums = () => `<dl class="sums"><div><dt>Components price</dt><dd>${rs(sum())}</dd></div><div><dt>${way() === "courier" ? "Courier fee" : WAYS[way()][0]}</dt><dd>${feeText(way())}</dd></div>
   ${cart.asks.length ? `<div><dt>${plural(cart.asks.length, "request")}</dt><dd>Price to be confirmed</dd></div>` : ""}<div class="all"><dt>Total price</dt><dd>${totalText()}</dd></div></dl>`;
-const trial = SHOP.preview ? `<p class="trial">Test site. Prices and the courier fee are samples. We tell you the real price before you pay.</p>` : "";
+const trial = SHOP.preview ? `<p class="trial">Test site. Prices are samples. We tell you the real price before you pay.</p>` : "";
 
 function drawCheckout() {
   if (shown === "@checkout/placed" && draft.done) return drawPlaced();
@@ -794,18 +793,17 @@ const lines = (items, asks, k = "") => `${Object.entries(items).map(([id, q]) =>
     ${asks.map((a, i) => `<li class="req"><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div><button class="x" type="button" data-${k}unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}`;
 function drawCheck() {
   if (!hasOrder()) { $("product").innerHTML = `${crumbs("Checkout")}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Your cart is empty</h1><p class="sub">Add some components first, then come back to check out.</p><a class="pill solid" href="#top" data-home>Go to the shop</a></section></div>`; return; }
-  const left = SHOP.freeDelivery - sum();
   $("product").innerHTML = `${crumbs("Checkout")}<div class="co">${steps(0)}<section class="card"><h1 id="pn" tabindex="-1">Check your order</h1><p class="sub">${plural(Object.keys(cart.items).length + cart.asks.length, "item")} in your cart. You can still change them here.</p>
   <ul class="ol">${lines(cart.items, cart.asks)}</ul>
   <div id="sums">${sums()}</div><p class="sub" id="left">${leftText()}</p>${tooMany() ? `<p class="err">We do not have enough of the items marked in red. Remove them or lower the quantity, then you can continue.</p>` : `<a class="pill solid big1" href="#checkout/details">Confirm order</a>`}${trial}</section></div>`;
 }
-const leftText = () => { const left = SHOP.freeDelivery - sum(); return way() !== "courier" ? "" : left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."; };
+const toFree = () => SHOP.courier ? SHOP.freeDelivery - sum() : 0;      // 0 or less: the courier is free
+const leftText = () => { const left = toFree(); return way() !== "courier" ? "" : left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."; };
 const facts = () => { const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, none = `<em>Not added yet</em>`;
   return row("Order number", `<b>${draft.no}</b>`) + row("Total price", `<b>${totalText()}</b>`) + row("Name", esc(val("name").trim()) || none) + row("Phone number", esc(val("phone").trim()) || none)
     + row(way() === "pickup" ? "Delivery" : "Address", way() === "pickup" ? "Store pickup" : esc(place()) || none); };
 function drawDetails() {
   const opt = (name, value, on, title, text, side = "") => `<label class="opt"><input type="radio" name="${name}" value="${value}"${on ? " checked" : ""}><span><b>${title}</b><small>${text}</small></span>${side ? `<em>${side}</em>` : ""}</label>`;
-  const bank = [["Bank", SHOP.bank.bank], ["Branch", SHOP.bank.branch], ["Account name", SHOP.bank.name], ["Account number", SHOP.bank.number]];
   $("product").innerHTML = `${crumbs("Address and payment", `<a href="#checkout">Checkout</a>`)}<div class="co">${steps(1)}
   <section class="panel facts" aria-labelledby="pn"><h1 id="pn" tabindex="-1">Your order</h1><dl id="facts">${facts()}</dl></section>
   <form id="orderForm">
@@ -815,7 +813,7 @@ function drawDetails() {
     <div class="two2" id="newAddr">${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, draft.address ?? "")}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, draft.city ?? "")}${field("postal", "Postal code", `autocomplete="postal-code" inputmode="numeric" maxlength="12"`, draft.postal ?? "")}</div>
     ${me ? `<label class="tick" id="saveBox"><input type="checkbox" name="save"${hasSaved() ? "" : " checked"}> Save this address to my account</label>` : ""}</div></section>
   <section class="card"><h2>2. Payment</h2><div class="opts">${opt("pay", "bank", true, "Bank transfer", "Send the total price to our bank account.")}</div>
-    <dl class="bank">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : "<em>Will be added soon</em>"}</dd></div>`).join("")}<div><dt>Reference</dt><dd>${draft.no}</dd></div></dl>
+    <dl class="bank" id="bank"></dl>
     <p class="note">Write your order number as the reference. Please pay only after we confirm your order.</p></section>
   <section class="card"><h2>3. How do you want to get the package?</h2><div class="opts" role="radiogroup" aria-label="How to get the package">${Object.entries(WAYS).map(([k, [t, x]]) => opt("way", k, k === way(), t, k === "pickup" && SHOP.address ? `Collect it from ${esc(SHOP.address)}.` : x, feeText(k))).join("")}</div></section>
   <section class="card"><div id="sums">${sums()}</div><p class="err" id="err" role="alert" hidden></p><button class="pill solid big1" type="submit">Place order</button>${trial}</section></form></div>`;
@@ -827,6 +825,7 @@ function fitDetails() {
   $("addrBox").hidden = pick; $("newAddr").hidden = !typed; if ($("saveBox")) $("saveBox").hidden = !typed;
   $("address").required = $("city").required = typed;
   $("facts").innerHTML = facts(); $("sums").innerHTML = sums();
+  $("bank").innerHTML = bankRows().map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? esc(v) : "<em>Will be added soon</em>"}</dd></div>`).join("") + `<div><dt>Reference</dt><dd>${draft.no}</dd></div>`;
 }
 /* The order is on the server now, where the ERP of the shop shows it. */
 function drawPlaced() {
@@ -904,7 +903,11 @@ const ICON = {
   x: ["X", `<path d="M4.500 4h3.800l11.200 16h-3.800zM19 4l-6.300 7M5 20l6.300-7"/>`]
 };
 const mapLink = SHOP.map ? `<a href="${esc(SHOP.map)}" target="_blank" rel="noopener">Open in Google Maps</a>` : "";
-$("contact").innerHTML = `<div class="cols">
+function drawInfo() {      // the numbers of the shop at the top and in the footer
+  $("mail").href = "mailto:" + SHOP.email; $("mail").querySelector("span").textContent = SHOP.email;
+  $("tel").href = "tel:" + SHOP.phone.replace(/[^\d+]/g, ""); $("tel").querySelector("span").textContent = SHOP.phone;
+  $("free").textContent = rs(SHOP.freeDelivery);
+  $("contact").innerHTML = `<div class="cols">
   <section><h2>Contact Details</h2><dl><div><dt>Phone</dt><dd><a href="${$("tel").href}">${esc(SHOP.phone)}</a></dd></div><div><dt>Email</dt><dd><a href="${$("mail").href}">${esc(SHOP.email)}</a></dd></div></dl>
     <h3>Business Hours</h3><dl>${SHOP.days.map(([d, h]) => `<div><dt>${d}</dt><dd>${h}</dd></div>`).join("")}</dl>
     <p class="social">${Object.entries(ICON).filter(([k]) => SHOP.social[k] || SHOP.preview).map(([k, [name, d]]) => { const i = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return SHOP.social[k] ? `<a href="${esc(SHOP.social[k])}" target="_blank" rel="noopener" aria-label="${name}">${i}</a>` : `<span title="${name} link not added yet">${i}</span>`; }).join("")}</p></section>
@@ -913,6 +916,8 @@ $("contact").innerHTML = `<div class="cols">
   <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices are samples. We confirm the real price before you pay.</small>" : ""}</p>
   ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
   <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;
+}
+drawInfo();
 
 /* ---------- the live products ---------- */
 /* Something changed in the ERP: show it, without moving the page or losing what the customer is typing. */
@@ -923,7 +928,7 @@ function shopChanged(d, known) {
   if (edit) { for (const id in edit.items) if (!byId[id]) delete edit.items[id]; keepEdit(); }
   if (gone.length) toast(`${gone.map(id => names[id]).join(", ")} ${gone.length === 1 ? "is" : "are"} not in the shop any more`, 6000);
   bom = bom.filter(b => !b.p || byId[b.p.id]).map(b => ({...b, p: b.p && byId[b.p.id]}));
-  drawCats(); drawPopular(); drawGrid(); storeCart(); drawCart(false); storeFavs(); if (!$("result").hidden && bom.length) drawBom();
+  drawInfo(); drawCats(); drawPopular(); drawGrid(); storeCart(); drawCart(false); storeFavs(); if (!$("result").hidden && bom.length) drawBom();
   const want = inHash();
   if (want !== shown) return route();
   if (catOf(shown)) drawCat(catOf(shown));

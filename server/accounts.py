@@ -413,9 +413,12 @@ def money(v):
 products, products_at = {}, 0
 
 
+settings = {}      # the web settings of the ERP, from the same file
+
+
 def on_sale():
     """What the ERP sells now: id -> item. None when no ERP is connected."""
-    global products, products_at
+    global products, products_at, settings
     if not SHOP:
         return None
     try:
@@ -423,7 +426,8 @@ def on_sale():
         at = os.stat(path).st_mtime_ns
         if at != products_at:
             with gzip.open(path) as f:
-                products = {i["id"]: i for i in json.load(f)["items"]}
+                d = json.load(f)
+            products, settings = {i["id"]: i for i in d["items"]}, d.get("settings") or {}
             products_at = at
     except (OSError, ValueError, KeyError) as e:
         print("products:", type(e).__name__, file=sys.stderr, flush=True)
@@ -462,6 +466,11 @@ def place_order(db, d, ip, u):
     if not all(isinstance(a, str) for a in asks):
         raise Problem("Something is wrong with the order.")
     fee, name, phone, address = money(d.get("fee", 0)) if d["way"] == "courier" else 0, text(d, "name", 80), text(d, "phone", 30), text(d, "address", 420)
+    if shop is not None and settings and d["way"] == "courier":
+        goods = sum(i["price"] * i["q"] for i in clean)
+        right = settings["courier"] if clean and goods < settings["freeDelivery"] else 0
+        if abs(fee - right) > .004:
+            raise Problem(f"The courier charge is Rs {right:.2f} now. Please check your order again.", 409)
     if not name or not phone or (d["way"] != "pickup" and not address):
         raise Problem("Please add your name, phone number and address.")
     total = round(sum(i["price"] * i["q"] for i in clean) + fee, 2)
