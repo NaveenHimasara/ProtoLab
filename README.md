@@ -5,10 +5,9 @@ Shop website for ProtoLab. Plain HTML, CSS and JavaScript with no build step: op
 | To change | Edit |
 |---|---|
 | Phone, address, hours | `SHOP` at the top of `js/data.js` |
-| Products and prices | `PRODUCTS` in `js/data.js` |
-| Product page description and specifications | `js/details.js` |
+| Items, prices, stock, SKU, texts, categories | the ERP (staff office). They reach the page by themselves |
 | Stock numbers | `stock` on the product, or the sample `stock` in `SHOP` |
-| Category buttons | `CATEGORIES` in `js/data.js` |
+| Copy of the products for when the server is away | `node tools/copy.js`, before each update of the site |
 | Most popular, New Arrivals, Restock | `POPULAR`, `NEW_ARRIVALS`, `RESTOCK` in `js/data.js` |
 | Free delivery limit, map link, footer hours, social links, card logos | `freeDelivery`, `map`, `days`, `social`, `cards` in `SHOP` |
 | Privacy, return and terms texts | `POLICIES` in `js/data.js` |

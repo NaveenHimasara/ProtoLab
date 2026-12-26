@@ -31,7 +31,7 @@ class Mail(socketserver.StreamRequestHandler):
             else: say(b"250 ok")
 threading.Thread(target=socketserver.ThreadingTCPServer(("127.0.0.1", MAIL), Mail).serve_forever, daemon=True).start()
 
-env = {**os.environ, "PORT": str(PORT), "DATA_DIR": f"{tmp}/data", "ORIGINS": O, "SHOP_URL": O + "/", "GOOGLE_CLIENT_ID": "client-1", "GOOGLE_KEYS": "file:///" + f"{tmp}/keys.json".replace("\\", "/").lstrip("/"), "SMTP_USER": "shop@test", "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(MAIL)}
+env = {**os.environ, "PORT": str(PORT), "DATA_DIR": f"{tmp}/data", "ORIGINS": O, "SHOP_URL": O + "/", "GOOGLE_CLIENT_ID": "client-1", "GOOGLE_KEYS": "file:///" + f"{tmp}/keys.json".replace("\\", "/").lstrip("/"), "SMTP_USER": "shop@test", "SHOP_DIR": f"{tmp}/public", "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(MAIL)}
 # a database from before the address list: the upgrade must keep everything
 os.makedirs(f"{tmp}/data"); old_db = sqlite3.connect(f"{tmp}/data/accounts.db")
 old_db.executescript("""CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT, google TEXT UNIQUE, proven INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
@@ -133,6 +133,19 @@ try:
     db = sqlite3.connect(f"{tmp}/data/accounts.db"); dump = "\n".join(db.iterdump()); db.close()
     ok("no password or token readable in the database", not any(x in dump for x in (P, "red-chair", T4, G, k)) and "b@example.com" not in dump)
     ok("a deleted account leaves no address or order", dump.count('INSERT INTO "orders"') == 1)
+    # the products of the shop
+    import gzip
+    pic = "ab" * 20 + ".webp"; os.makedirs(f"{tmp}/public/pictures"); open(f"{tmp}/public/pictures/{pic}", "wb").write(b"RIFFpic"); open(f"{tmp}/secret.webp", "wb").write(b"x")
+    def get(path, **h):
+        try: r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/{path}", headers={"Origin": O, **h}), timeout=10); return r.status, r.read(), r.headers
+        except urllib.error.HTTPError as e: return e.code, e.read(), e.headers
+    ok("no product file yet: a clean 404", get("shop")[0] == 404)
+    open(f"{tmp}/public/shop.json.gz", "wb").write(gzip.compress(b'{"items":[1]}', mtime=0))
+    s, b, h = get("shop"); s2, b2, h2 = get("protolab/shop", **{"Accept-Encoding": "gzip"})
+    ok("products are open to everybody, packed or not", s == s2 == 200 and json.loads(b)["items"] == [1] and gzip.decompress(b2) == b and h2["Content-Encoding"] == "gzip" and h["Access-Control-Allow-Origin"] == O)
+    ok("unchanged products are not sent again", get("shop", **{"Accept-Encoding": "gzip", "If-None-Match": h2["ETag"]})[:2] == (304, b""))
+    ok("another website cannot read them in a browser", get("shop", Origin="https://evil.test")[2]["Access-Control-Allow-Origin"] is None)
+    ok("pictures open, other files do not", get("picture/" + pic)[1] == b"RIFFpic" and all(get(p)[0] == 404 for p in ("picture/" + "cd" * 20 + ".webp", "picture/../../secret.webp", "picture/..%2f..%2fsecret.webp", "picture/shop.json.gz", "shop.json.gz")))
     ok("daily backup made", any(f.endswith(".db") for f in os.listdir(f"{tmp}/data/backups")))
 finally:
     srv.kill()
