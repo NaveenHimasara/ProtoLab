@@ -12,6 +12,7 @@ const SHOP = {
   social: {facebook: "", instagram: "", youtube: "", x: ""},
   cards: true,    // Visa and Mastercard logos in the footer. Set false if you do not take cards.
   freeDelivery: 25000,  // rupees
+  stock: 50,      // SAMPLE: shown for every product that has no stock number of its own
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.
 };
 
@@ -29,6 +30,9 @@ const RESTOCK = ["uno", "hcsr04", "nema17", "res1", "esp8266", "cell", "tp4056",
 /* cat: one or more category keys, separated by a space.
    pack: true for items sold as a pack, so "10 resistors" in a pasted list adds one pack, not ten.
    price: rupees.
+   stock: optional, how many you have. 0 shows "Out of stock".
+   full: optional, a longer name for the product page.
+   The description and specifications are in js/details.js.
    photo: optional, e.g. "photos/uno.jpg". Without it the picture img/<id>.webp is used. */
 const PRODUCTS = [
   {id:"uno", cat:"micro", name:"Uno R3 board with USB cable", price:1950, spec:"ATmega328P, 5 V, 14 digital pins", tags:"arduino uno r3 atmega328", info:"The usual first board. Runs from USB or a 7 to 12 V supply and fits standard Uno shields.", with:["breadboard","jumpers","hcsr04"]},
@@ -65,7 +69,7 @@ const PRODUCTS = [
   {id:"iron", cat:"tools", name:"Soldering iron, 60 W", price:1850, spec:"Adjustable temperature, 230 V", tags:"soldering iron solder 60w", info:"Adjustable from 200 to 450 °C, with a replaceable tip.", with:["meter","resistors"]},
   {id:"meter", cat:"tools", name:"Digital multimeter", price:2450, spec:"Volts, amps, ohms, continuity", tags:"multimeter meter digital tester", info:"Finds the loose wire, the flat battery and the wrong resistor.", with:["iron","resistors"]},
 
-  {id:"esp32s3", cat:"micro", name:"ESP32-S3 dev board", price:1530, spec:"Wi-Fi, Bluetooth LE, 2 USB-C, 3.3 V", tags:"esp32 s3 esp32s3 devkitc wroom wifi bluetooth", info:"Dual-core board with native USB, so it can act as a keyboard, camera host or serial device. Its pins are 3.3 V.", with:["breadboard","jumpers","oled"]},
+  {id:"esp32s3", cat:"micro", name:"ESP32-S3 dev board", full:"ESP32-S3 DevKitC-1 Dev Board N16R8 WiFi Bluetooth IoT", price:1530, spec:"Wi-Fi, Bluetooth LE, 2 USB-C, 3.3 V", tags:"esp32 s3 esp32s3 devkitc wroom wifi bluetooth", info:"Dual-core board with native USB, so it can act as a keyboard, camera host or serial device. Its pins are 3.3 V.", with:["breadboard","jumpers","oled"]},
   {id:"a4988", cat:"drivers", name:"A4988 stepper driver", price:290, spec:"1 stepper motor, up to 1/16 step", tags:"a4988 stepper driver cnc 3d printer", info:"Drives one stepper motor. Set the current limit with the small trimmer before you connect the motor.", with:["nema17","buck","jumpers"]},
   {id:"lm8uu", cat:"cnc", name:"LM8UU linear bearing", price:180, spec:"8 mm shaft, 15 × 24 mm", tags:"lm8uu linear bearing 8mm cnc 3d printer", info:"Slides along an 8 mm smooth rod in 3D printers and small CNC machines.", with:["leadscrew","coupler","nema17"]},
   {id:"coupler", cat:"cnc", name:"Flexible shaft coupler, 5 to 8 mm", price:220, spec:"Joins a NEMA 17 to an 8 mm screw", tags:"flexible shaft coupler coupling 5mm 8mm cnc", info:"Connects the 5 mm motor shaft to an 8 mm lead screw and takes up small alignment errors.", with:["nema17","leadscrew","lm8uu"]},
