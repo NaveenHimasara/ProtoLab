@@ -47,7 +47,31 @@ $("tel").href = "tel:" + SHOP.phone.replace(/[^\d+]/g, ""); $("tel").querySelect
 if (SHOP.map) { $("map").href = SHOP.map; $("map").target = "_blank"; $("map").rel = "noopener"; }
 $("free").textContent = rs(SHOP.freeDelivery);
 $("cats").innerHTML = CATEGORIES.map(([k, n]) => `<button class="pill" type="button" data-cat="${k}">${n.replace("&", "&amp;")}</button>`).join("");
-$("popular").innerHTML = POPULAR.map(id => `<button type="button" data-open="${id}"><span>${pic(byId[id]).replace(' loading="lazy"', "")}</span><b>${byId[id].name}</b></button>`).join("");
+
+/* ---------- most popular: slide show ---------- */
+{
+  const box = $("popular"), n = POPULAR.length;
+  const card = (p, copy) => `<button type="button" data-open="${p.id}"${copy ? ` tabindex="-1" aria-hidden="true"` : ""}><span>${pic(p).replace(' loading="lazy"', "")}</span><b>${p.name}</b><em>${rs(p.price)}</em></button>`;
+  // the list is there twice, so the show can run on without a visible jump back
+  box.innerHTML = [0, 1].map(copy => POPULAR.map(id => card(byId[id], copy)).join("")).join("");
+  $("dots").innerHTML = POPULAR.map((id, i) => `<button type="button" data-slide="${i}" aria-label="Show ${byId[id].name}"></button>`).join("");
+  const step = () => box.children[1].offsetLeft - box.children[0].offsetLeft, at = () => Math.round(box.scrollLeft / step());
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const jump = i => box.scrollTo({left: i * step(), behavior: "instant"}), glide = i => box.scrollTo({left: i * step(), behavior: calm ? "instant" : "smooth"});
+  const move = d => { let i = at(); if (d > 0 && i >= n) jump(i -= n); if (d < 0 && i <= 0) jump(i += n); glide(i + d); };
+  const mark = () => { const i = at() % n; [...$("dots").children].forEach((b, k) => b.setAttribute("aria-current", k === i)); };
+  let on = !calm, over = false;
+  const label = () => { $("play").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${on ? "M7 4v12M13 4v12" : "M6 4l10 6-10 6z"}"/></svg>`; $("play").setAttribute("aria-label", on ? "Pause slide show" : "Play slide show"); };
+  $("prev").addEventListener("click", () => move(-1)); $("next").addEventListener("click", () => move(1));
+  $("dots").addEventListener("click", e => { const i = e.target.dataset.slide; if (i !== undefined) glide(+i); });
+  $("play").addEventListener("click", () => { on = !on; label(); });
+  box.addEventListener("scroll", mark, {passive: true});
+  const wrap = box.closest(".pop");
+  wrap.addEventListener("pointerenter", e => { over = e.pointerType === "mouse"; }); wrap.addEventListener("pointerleave", () => { over = false; });
+  let touched = 0; box.addEventListener("touchstart", () => { touched = Date.now(); }, {passive: true});
+  setInterval(() => { if (on && !over && !document.hidden && !document.querySelector("dialog[open]") && !wrap.querySelector(":focus-visible") && Date.now() - touched > 8000) move(1); }, 3500);
+  label(); mark();
+}
 
 /* ---------- product grid ---------- */
 let view = {tab: "new"};
@@ -207,6 +231,8 @@ document.addEventListener("click", async e => {
     save(); ($("cart").querySelector(`[data-id="${d.id}"][data-q="${d.q}"]`) || $("cart").querySelector("[data-close]")).focus();
   }
   else if (d.unask) { cart.asks.splice(+d.unask, 1); save(); $("cart").querySelector("[data-close]").focus(); }
+  else if (d.go) $(d.go).click();
+  else if (d.policy) { const [t, l] = POLICIES[d.policy]; $("policy").innerHTML = `<div class="dt"><h2 id="hpol">${t}</h2><ul>${l.map(x => `<li>${x}</li>`).join("")}</ul>${SHOP.preview ? "<small>Draft text for the test site.</small>" : ""}<button class="pill solid" type="button" data-close>OK</button></div>`; $("policy").showModal(); }
   else if ("close" in d) el.closest("dialog").close();
   else if ("copy" in d) {
     try { await navigator.clipboard.writeText(orderText()); el.textContent = "Copied. Paste it in a message to us"; }
@@ -215,6 +241,21 @@ document.addEventListener("click", async e => {
 });
 
 /* ---------- footer ---------- */
-$("contact").innerHTML = `<b>ProtoLab</b>${[SHOP.address || "Store address coming soon", SHOP.phone, SHOP.email].map(t => `<span>${esc(t)}</span>`).join("")}${SHOP.preview ? "<small>Test site. Prices and stock are samples and orders are not open yet.</small>" : ""}`;
+const ICON = {
+  facebook: ["Facebook", `<path d="M14 8.500h2.500V5H14c-2.500 0-4 1.600-4 4v2H7.500v3.500H10V22h3.500v-7.500h2.700l.6-3.500h-3.300V9.300c0-.5.200-.8.500-.8z" fill="currentColor" stroke="none"/>`],
+  instagram: ["Instagram", `<rect x="3.500" y="3.500" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/>`],
+  youtube: ["YouTube", `<rect x="2" y="5" width="20" height="14" rx="4.500" fill="currentColor" stroke="none"/><path d="M10 9l5 3-5 3z" fill="#fff" stroke="none"/>`],
+  x: ["X", `<path d="M4.500 4h3.800l11.200 16h-3.800zM19 4l-6.300 7M5 20l6.300-7"/>`]
+};
+const mapLink = SHOP.map ? `<a href="${esc(SHOP.map)}" target="_blank" rel="noopener">Open in Google Maps</a>` : "";
+$("contact").innerHTML = `<div class="cols">
+  <section><h2>Contact Details</h2><dl><div><dt>Phone</dt><dd><a href="${$("tel").href}">${esc(SHOP.phone)}</a></dd></div><div><dt>Email</dt><dd><a href="${$("mail").href}">${esc(SHOP.email)}</a></dd></div></dl>
+    <h3>Business Hours</h3><dl>${SHOP.days.map(([d, h]) => `<div><dt>${d}</dt><dd>${h}</dd></div>`).join("")}</dl>
+    <p class="social">${Object.entries(ICON).filter(([k]) => SHOP.social[k] || SHOP.preview).map(([k, [name, d]]) => { const i = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return SHOP.social[k] ? `<a href="${esc(SHOP.social[k])}" target="_blank" rel="noopener" aria-label="${name}">${i}</a>` : `<span title="${name} link not added yet">${i}</span>`; }).join("")}</p></section>
+  <section><h2>Store Location</h2><p>${esc(SHOP.address || "Our shop address will be added here soon.")}</p>${mapLink}</section>
+  <nav aria-label="Quick links"><h2>Quick Links</h2><a href="#shop">Shop</a><button type="button" data-go="openCart">Checkout</button><button type="button" data-go="signIn">My Account</button><button type="button" data-policy="privacy">Privacy Policy</button><button type="button" data-policy="returns">Return Policy</button><button type="button" data-policy="terms">Terms and Conditions</button></nav></div>
+  <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices and stock are samples and orders are not open yet.</small>" : ""}</p>
+  ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
+  <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;
 drawGrid(); save();
 })();
