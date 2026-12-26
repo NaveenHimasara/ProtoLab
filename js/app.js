@@ -291,13 +291,15 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && peekEye) c
 /* ---------- product page: index.html#p/<id> ---------- */
 let shown = null, homeY = 0, clicked = "";
 const title = document.title;
+/* the small bar at the top of every inside page: Home | ... | this page. Home has data-home: see freshHome */
+const crumbs = (here, middle = "") => `<nav class="crumbs pill" aria-label="You are here"><a href="#top" data-home>Home</a>${middle}<span aria-current="page">${here}</span></nav>`;
 function drawProduct(id) {
   const p = byId[id], d = DETAILS[id] || {text: [p.info], spec: [p.spec]}, name = p.full || p.name, cat = p.cat.split(" ")[0], stock = p.stock ?? SHOP.stock;
   const line = s => { const i = s.indexOf(": "); return i < 0 ? ["", s] : [s.slice(0, i), s.slice(i + 2)]; };
   const save1 = `<button class="pill save" type="button" data-fav="${id}" aria-pressed="${favs.has(id)}">${HEART}<span>${favs.has(id) ? "Saved" : "Save"}</span></button>`;
   const same = PRODUCTS.filter(o => o.cat.split(" ").some(c => p.cat.split(" ").includes(c))).map(o => o.id);
   const more = [...new Set([...p.with, ...same, ...p.with.flatMap(w => byId[w].with), ...POPULAR])].filter(i => i !== id).slice(0, 7);
-  $("product").innerHTML = `<nav class="crumbs pill" aria-label="You are here"><a href="#top">Home</a><button type="button" data-cat="${cat}">${CATEGORIES.find(c => c[0] === cat)[1].replace("&", "&amp;")}</button><span aria-current="page">${name}</span></nav>
+  $("product").innerHTML = `${crumbs(name, `<button type="button" data-cat="${cat}">${CATEGORIES.find(c => c[0] === cat)[1].replace("&", "&amp;")}</button>`)}
   <div class="top2"><div class="shot">${pic(p).replace(' loading="lazy"', "")}</div>
     <div class="buybox"><h1 id="pn" tabindex="-1">${name}</h1>
       <p class="price">${rs(p.price)}</p><p class="stock">Status: <b${stock > 0 ? "" : ` class="out"`}>${stock > 0 ? stock + " in stock" : "Out of stock"}</b></p>
@@ -319,6 +321,13 @@ function setPage(id) {
   return true;
 }
 function goHome() { if (shown) { setPage(null); history.pushState(null, "", "#shop"); } }
+/* Home and the logo: the main page as if it was just opened. The cart, favourites and sign-in stay; only the cart panel closes. */
+function freshHome() {
+  setPage(null); if (location.hash) history.pushState(null, "", location.pathname + location.search);
+  closeQuick(); closeSugg(); setCart(false); mode = "in"; homeY = 0;
+  view = {tab: "new"}; drawGrid(); $("q").value = ""; $("bomText").value = ""; bom = []; $("result").hidden = true; $("popular").scrollTo({left: 0, behavior: "instant"});
+  scrollTo({top: 0, behavior: "instant"});
+}
 function route() {
   const id = inHash(), link = clicked; clicked = "";
   if (!setPage(id)) return;
@@ -330,6 +339,7 @@ addEventListener("hashchange", route);
 document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const to = a.getAttribute("href");
+  if (a.matches("[data-home],.logo")) { e.preventDefault(); return freshHome(); }
   if (to === "#p/" + shown) { closeQuick(); closeSugg(); scrollTo({top: 0}); }
   if (shown && (to === "#contact" || a.matches(".totop,.skip"))) {
     e.preventDefault();
@@ -408,7 +418,7 @@ function drawAccount() {
   if (me) return drawMine();
   const token = (location.hash.match(/^#reset\/([\w-]+)$/) || [])[1], m = token ? "reset" : mode;
   const T = {in: ["Sign in", "Welcome back."], up: ["Create your account", "It is free and takes less than a minute."], forgot: ["Forgot your password?", "Type your email and we send you a link to set a new one."], reset: ["Set a new password", "Choose a new password for your account."]}[m];
-  $("product").innerHTML = `<div class="acc"><section class="panel why"><h2>Your ProtoLab account</h2><ul><li>${TICK}Your name and address are ready for the next order</li><li>${TICK}The same cart on your phone and your computer</li><li>${TICK}Save the products you like</li></ul><p>You can also order without an account.</p></section>
+  $("product").innerHTML = `${crumbs(T[0])}<div class="acc"><section class="panel why"><h2>Your ProtoLab account</h2><ul><li>${TICK}Your name and address are ready for the next order</li><li>${TICK}The same cart on your phone and your computer</li><li>${TICK}Save the products you like</li></ul><p>You can also order without an account.</p></section>
   <section class="card"><h1 id="pn" tabindex="-1">${T[0]}</h1><p class="sub">${T[1]}</p><p class="err" id="err" role="alert" hidden></p>
     ${m === "in" || m === "up" ? `<div id="gbox" hidden><div id="gbtn"></div><p class="or"><span>or with email</span></p></div>` : ""}
     <form id="accForm" data-mode="${m}">
@@ -421,7 +431,7 @@ function drawAccount() {
   ready(m);
 }
 function drawMine() {
-  $("product").innerHTML = `<div class="mine"><div class="hi"><h1 id="pn" tabindex="-1">Hello, ${esc(me.name.split(" ")[0] || "there")}</h1><p>${esc(me.email)}</p><button class="pill" type="button" data-signout>Sign out</button></div>
+  $("product").innerHTML = `${crumbs("My Account")}<div class="mine"><div class="hi"><h1 id="pn" tabindex="-1">Hello, ${esc(me.name.split(" ")[0] || "there")}</h1><p>${esc(me.email)}</p><button class="pill" type="button" data-signout>Sign out</button></div>
   <div class="acc two"><section class="card"><h2>Your details</h2><p class="sub">We add them to your order message, so you do not type them again.</p><p class="err" id="err" role="alert" hidden></p>
     <form id="detForm">${field("name", "Name", `autocomplete="name" maxlength="80" required`, me.name)}${field("phone", "Phone", `type="tel" autocomplete="tel" maxlength="30"`, me.phone)}
       ${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, me.address)}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, me.city)}
