@@ -1,6 +1,6 @@
-// Draws every product and project picture into img/. Needs Chrome and Node 22 or newer.
+// Draws every product picture into img/. Needs Chrome and Node 22 or newer.
 // node tools/render.js            all pictures
-// node tools/render.js uno plant  only these
+// node tools/render.js uno nano  only these
 const {spawn} = require("child_process"), fs = require("fs"), path = require("path"), os = require("os");
 const root = path.join(__dirname, ".."), only = process.argv.slice(2), port = 9400 + process.pid % 500;
 (async () => {
@@ -12,7 +12,6 @@ const root = path.join(__dirname, ".."), only = process.argv.slice(2), port = 94
   const s = (method, params = {}) => new Promise(r => { w[++n] = r; ws.send(JSON.stringify({id: n, method, params})); });
   const ev = async e => { const r = await s("Runtime.evaluate", {expression: e, returnByValue: true}); if (r.exceptionDetails) console.log("ERROR", e, r.exceptionDetails.exception?.description?.slice(0, 300)); return r.result?.value; };
   await s("Page.enable"); await s("Page.navigate", {url: "file:///" + path.join(root, "tools/render.html").replace(/\\/g, "/").replace(/ /g, "%20")}); await new Promise(r => setTimeout(r, 1500));
-  for (const [list, fn, pre] of [["PRODUCTS", "product", ""], ["PROJECTS", "layout", "project-"]])
-    for (const id of await ev(`${list}.map(p=>p.id)`) || []) { if (only.length && !only.includes(id)) continue; const d = await ev(`${fn}("${id}")`); if (d) fs.writeFileSync(path.join(root, "img", pre + id + ".webp"), Buffer.from(d.split(",")[1], "base64")); }
+  for (const id of await ev("PRODUCTS.map(p => p.id)") || []) { if (only.length && !only.includes(id)) continue; const d = await ev(`product("${id}")`); if (d) fs.writeFileSync(path.join(root, "img", id + ".webp"), Buffer.from(d.split(",")[1], "base64")); }
   await s("Browser.close"); process.exit();
 })();
