@@ -1,5 +1,5 @@
 /* Reads an item list from .xlsx, .csv or .txt inside the browser. Nothing is uploaded.
-   readSheet(file) gives [{line, q}], or throws an Error with a message for the customer. */
+   readSheet(file) gives [{line, q, alt}] (alt: the description column, q: null when no quantity is given), or throws an Error with a message for the customer. */
 const readSheet = (() => {
 /* .xlsx is a zip: find the files through its central directory */
 async function unzip(buf) {
@@ -19,10 +19,10 @@ const tags = (x, t) => [...x.getElementsByTagNameNS("*", t)];
 const xml = s => new DOMParser().parseFromString(s, "text/xml");
 const words = x => tags(x, "t").map(t => t.textContent).join("");
 async function xlsx(buf) {
-  const z = await unzip(buf), first = Object.keys(z).filter(k => /^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort((a, b) => a.localeCompare(b, "en", {numeric: true}))[0];
-  if (!first) throw new Error("There is no sheet in this file.");
+  const z = await unzip(buf), first = Object.keys(z).filter(k => /^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
+  if (!first.length) throw new Error("There is no sheet in this file.");
   const shared = z["xl/sharedStrings.xml"] ? tags(xml(await z["xl/sharedStrings.xml"]()), "si").map(words) : [];
-  return tags(xml(await z[first]()), "row").map(r => {
+  const sheet = async name => tags(xml(await z[name]()), "row").map(r => {
     const row = [];
     tags(r, "c").forEach((c, i) => {
       const ref = (c.getAttribute("r") || "").replace(/\d/g, ""), col = ref ? [...ref].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1 : i;
@@ -31,6 +31,8 @@ async function xlsx(buf) {
     });
     return Array.from(row, c => c || "");
   });
+  for (const name of first) { const l = rowsToList(await sheet(name)); if (l.length) return l; }      // the first sheet that has items
+  return [];
 }
 function csv(text) {
   const head = text.split("\n")[0], sep = ["\t", ";", ","].find(s => head.includes(s)) || ",", rows = [[""]]; let q = false;
@@ -44,27 +46,41 @@ function csv(text) {
   }
   return rows;
 }
-/* use the header row if there is one, otherwise item then quantity */
+/* Finds the columns by their titles (also in a BOM from KiCad, EasyEDA or Altium), or by what is in them when there are no titles. */
+const TITLE = {qty: /^(qty|q'?ty|quantit|count|pcs|pieces|nos\.?$|(no|number)\.? of|required|needed|units?$|amount$|order qty)/i, part: /(part\s*(no|num|#)|\bmpn\b|^model|manufacturer.*part|mfr.*part)/i, ref: /^(ref|designator|symbol)/i, value: /^(value|comment)/i,
+  desc: /^(desc|detail|spec)/i, item: /^(items?|products?|materials?|parts?|components?|names?|title|device)\b(?!.*(price|cost))/i};
+const NOUN = {R: "resistor", C: "capacitor", D: "diode", LED: "LED", Q: "transistor", SW: "button", BZ: "buzzer", RV: "potentiometer"};      // R1 with the value 10k is a 10k resistor
+const whole = c => /^\d+(\.0+)?$/.test(c), counts = l => l.length > 1 && l.every((c, i) => whole(c) && +c === i + 1);      // 1, 2, 3: only numbers the rows
 function rowsToList(rows) {
-  rows = rows.map(r => r.map(c => String(c).trim())).filter(r => r.some(Boolean));
-  let item = 0, qty = 1;
-  const h = rows.findIndex(r => r.some(c => /^(qty|quantity|count|pcs|nos)\b/i.test(c)));
-  if (h >= 0 && h < 15) {
-    qty = rows[h].findIndex(c => /^(qty|quantity|count|pcs|nos)\b/i.test(c));
-    for (const re of [/^(item|product)/i, /^(value|part|component)/i, /^(name|description|comment)/i]) { const i = rows[h].findIndex((c, k) => k !== qty && re.test(c)); if (i >= 0) { item = i; break; } }
-    if (item === qty) item = qty ? 0 : 1;
-    rows = rows.slice(h + 1);
+  rows = rows.map(r => r.map(c => String(c).replace(/\s+/g, " ").trim())).filter(r => r.some(Boolean));
+  const kind = c => c.length < 40 && Object.keys(TITLE).find(k => TITLE[k].test(c)), at = {};
+  let h = rows.slice(0, 30).findIndex(r => new Set(r.map(kind).filter(Boolean)).size > 1);
+  if (h < 0 && rows[0] && /^(items?|components?|parts?|names?|products?|description|item list|bom)$/i.test(rows[0].find(Boolean))) h = 0;
+  if (h >= 0) { rows[h].forEach((c, i) => { const k = kind(c); if (k && !(k in at)) at[k] = i; }); rows = rows.slice(h + 1); }
+  const col = i => rows.map(r => r[i] || "").filter(Boolean);
+  if ("item" in at && col(at.item).every(whole)) delete at.item;
+  if (!["item", "value", "part", "desc"].some(k => k in at)) {
+    const n = Math.max(0, ...rows.map(r => r.length)), text = i => col(i).join("").replace(/[^a-z]/gi, "").length, cols = [...Array(n).keys()];
+    at.item = cols.reduce((b, i) => text(i) > text(b) ? i : b, 0);
+    if (!("qty" in at)) { const q = cols.filter(i => i !== at.item && col(i).length && col(i).filter(whole).length > col(i).length * .6); at.qty = q.find(i => i > at.item) ?? q.find(i => !counts(col(i))); }
   }
-  return rows.filter(r => r[item]).map(r => { const n = Math.round(parseFloat(r[qty])); return {line: r[item], q: n > 0 ? n : null}; });
+  return rows.map(r => {
+    const get = k => k in at && at[k] !== undefined ? r[at[k]] || "" : "", refs = get("ref").split(/[\s,;]+/).filter(Boolean), said = [];
+    for (const k of ["item", "value", "part"]) { const v = get(k); if (v && !said.some(s => s.toLowerCase().includes(v.toLowerCase()))) said.push(v); }
+    let line = said.join(" "), alt = get("desc"); if (!line) { line = alt; alt = ""; }
+    const noun = NOUN[(refs[0] || "").replace(/[\d?].*/, "").toUpperCase()]; if (line && noun && !/[a-z]{4}/i.test(line) && !/[a-z]+\d{3}/i.test(line) && !/^led/i.test(line)) line += " " + noun;
+    const n = Math.round(parseFloat(get("qty").replace(/^[^\d.]+/, "")));
+    return {line, alt, q: n > 0 ? n : "qty" in at && get("qty") ? null : refs.length || null};
+  }).filter(r => /[a-z0-9]/i.test(r.line) && !/^(grand |sub ?)?total\b/i.test(r.line));
 }
 const read = async file => {
   if (file.size > 5e6) throw new Error("This file is larger than 5 MB. Copy the items into the box instead.");
   if (/\.xls$/i.test(file.name)) throw new Error("Old .xls sheets cannot be read. Save it as .xlsx and try again.");
   if (!/\.(xlsx|csv|txt)$/i.test(file.name)) throw new Error("Please choose an Excel (.xlsx) or .csv file.");
-  const rows = /\.xlsx$/i.test(file.name) ? await xlsx(await file.arrayBuffer()) : csv((await file.text()).replace(/^\uFEFF/, ""));
-  const list = rowsToList(rows);
-  if (!list.length) throw new Error("We found no items in this file. Put the item in the first column and the quantity in the second.");
+  const list = /\.xlsx$/i.test(file.name) ? await xlsx(await file.arrayBuffer()) : rowsToList(csv((await file.text()).replace(/^\uFEFF/, "")));
+  if (!list.length) throw new Error("We found no items in this file. Put the item names in one column and the quantities in another one.");
   return list;
 };
+read.table = rowsToList;      // for rows that are copied from a sheet and pasted
 return read;
 })();

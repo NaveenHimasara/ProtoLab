@@ -171,55 +171,102 @@ function drawGrid() {
 const show = (v, go) => { goHome(); view = v; drawGrid(); if (go) $("shop").scrollIntoView(); };
 
 /* ---------- item list / BOM ---------- */
-/* one line of text to {line, q}. "2x sg90", "Arduino Uno x 1", "10 LEDs", "LED 10 pcs" */
+/* one line of text to {line, q}. "2x sg90", "Arduino Uno x 1", "10 LEDs", "LED 10 pcs", "SG90 (2)". q is null when no quantity is written */
 function parse(s) {
-  s = s.trim(); let m;
-  if (m = s.match(/^(.*[^\d\s])\s*[x×*]\s*(\d{1,5})$/i) || s.match(/^(.*\S)\s+[x×*]\s*(\d{1,5})$/i) || s.match(/^(.+?)\s+[-:=]?\s*(\d{1,5})\s*(?:pcs?|nos?|pieces)\.?$/i))
+  s = s.replace(/^\s*(?:[-•*–]\s+|\d{1,3}[.)]\s+)/, "").trim(); let m;
+  if (m = s.match(/^(.*[^\d\s])\s*[x×*]\s*(\d{1,5})$/i) || s.match(/^(.*\S)\s+[x×*]\s*(\d{1,5})$/i) || s.match(/^(.+?)\s+[-:=]?\s*(\d{1,5})\s*(?:pcs?|nos?|pieces)\.?$/i) || s.match(/^(.+?)(?:\s*[(:=]\s*|\s+[-–]\s*)(?:qty\W*)?(\d{1,5})\s*(?:pcs?|nos?|pieces)?\.?\s*\)?$/i))
     if (!/16$/.test(m[1]) || m[2] !== "2") return {line: m[1], q: +m[2]};
-  if (/^16\s*[x×]\s*2\b/i.test(s)) return {line: s, q: 1};
+  if (/^\d{1,3}\s*[x×]\s*\d{1,3}\b/i.test(s)) return {line: s, q: null};      // 16x2, 128x64
   if (m = s.match(/^(\d{1,5})\s*(?:[x×*]|pcs?|nos?)\s*(?!\d+\s*$)(.+)$/i)) return {line: m[2], q: +m[1]};
-  if (m = s.match(/^(\d{1,5})\s+(?!(?:v|volts?|ohms?|k|w|watts?|mm|a|amps?|ma|mah|uf|µf|nf|pf|inch|pins?|channel|ch|segment|digit|axis|points?)\b)(.+)$/i)) return {line: m[2], q: +m[1]};
-  return {line: s, q: 1};
+  if (m = s.match(/^(\d{1,5})\s+(?!(?:v|volts?|ohms?|k|w|watts?|mm|a|amps?|ma|mah|uf|µf|nf|pf|inch|pins?|channel|ch|segment|digit|axis|points?|in 1)\b)(.+)$/i)) return {line: m[2], q: +m[1]};
+  return {line: s, q: null};
 }
 /* text copied from a sheet or a message has line breaks and tabs, but the box holds one line */
-const oneLine = t => t.split(/\r?\n/).map(l => l.includes("\t") ? l.split("\t").map(c => c.trim()).filter(Boolean) : [l.trim()]).filter(c => c.length && c[0])
-  .filter(c => !/^(item|name|part|product|description)s?$/i.test(c[0])).map(c => c.length > 1 && /^\d+$/.test(c[c.length - 1]) ? c.slice(0, -1).join(" ") + " x " + c[c.length - 1] : c.join(" ")).map((l, i, a) => a.length > 1 ? l.replace(/[,;]\s*$/, "").replace(/[,;]/g, " ") : l).join(", ");
+const oneLine = t => (t.includes("\t") ? readSheet.table(t.split(/\r?\n/).map(l => l.split("\t"))).map(r => r.q ? `${r.line} x ${r.q}` : r.line) : t.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^(item|name|part|product|description)s?$/i.test(l)))
+  .map((l, i, a) => a.length > 1 ? l.replace(/[,;]\s*$/, "").replace(/[,;]/g, " ") : l).join(", ");
 for (const id of ["q", "bomText"]) $(id).addEventListener("paste", e => {
   const t = e.clipboardData.getData("text"); if (!/[\r\n\t]/.test(t.trim())) return;
   e.preventDefault(); const el = $(id); el.setRangeText(oneLine(t), el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input"));
 });
 const split = t => t.split(/[,;\n]/).map(s => s.trim()).filter(Boolean).map(parse);
 
-let bom = [];
+/* The list of the customer. pick: a product id, "ask" (ask the shop for a price), or null while the customer has to choose. want: the quantity they wrote. */
+let bom = [], matcher = null, cutOff = 0;
+const MOST = 300, KINDS = {
+  exact: ["Exact match", "These are the items you wrote."],
+  maybe: ["Not sure, please check", "Choose the right one for each line."],
+  none: ["Not in our shop", "We check if we can get these and tell you the price."]
+};
+function lookUp({line, q, alt}) {
+  matcher ||= makeMatcher(PRODUCTS); let r = matcher(line);
+  const m = q ? null : line.match(/^(.*\D)\s+(\d{1,4})$/);      // "Arduino Uno 2": the number is a quantity if the name fits better without it
+  if (m && r.kind !== "exact" && !/resistor|capacitor/i.test(line)) { const s = matcher(m[1]); if (s.kind === "exact" || (s.kind === "maybe" && (r.kind === "maybe" || +m[2] <= 100))) { r = s; line = m[1]; q = +m[2]; } }
+  if (alt && r.kind === "maybe") { const s = matcher(`${line} ${alt}`), t = s.kind === "exact" ? s : matcher(alt); if (t.kind === "exact" && r.ids.includes(t.ids[0])) r = t; }
+  else if (alt && r.kind === "none" && !/\d/.test(line)) { const s = matcher(alt); if (s.kind !== "none") { r = s; line += ", " + alt; } }
+  return {line, want: Math.min(9999, Math.max(1, q || 1)), ...r, pick: r.kind === "exact" ? r.ids[0] : r.kind === "none" ? "ask" : null};
+}
+/* resistors and wires come in packs: 100 wires are 3 packs of 40 */
+const packOf = p => p.pack ? +(p.name.match(/(\d+) pieces/) || [0, 0])[1] : 0;
+const byPack = (b, p) => packOf(p) && !/\b(kit|pack|set|box)s?\b/i.test(b.line) ? Math.ceil(b.want / packOf(p)) : b.want;
+const chosen1 = b => byId[b.pick], choose = (b, pick) => { b.pick = pick; b.q = byId[pick] ? byPack(b, byId[pick]) : b.want; };
 function match(list) {
-  goHome(); bom = [];
-  for (const {line, q} of list.slice(0, 200)) {
-    let best = null, top = .55;
-    for (const p of PRODUCTS) { const s = score(p, line) - (p.pack && !/\b(kit|pack|set|box)s?\b/i.test(line) ? .01 : 0); if (s > top) { top = s; best = p; } }
-    let n = Math.min(9999, Math.max(1, q || 1));
-    if (best && best.pack && !/\b(kit|pack|set|box)s?\b/i.test(line)) n = 1;
-    const same = best && bom.find(b => b.p === best);
-    if (same) { same.q = Math.min(9999, same.q + n); same.line += ", " + line; } else bom.push({line, q: n, p: best});
+  if (!list.length) return toast("We found no items in this list", 5000);
+  goHome(); bom = []; cutOff = Math.max(0, list.length - MOST);
+  for (const l of list.slice(0, MOST)) {
+    const b = lookUp(l); if (b.kind === "none" && /^(hi|hello|hey|dear|thanks?|please|good (morning|afternoon|evening)|regards)\b/i.test(b.line) && !/\d/.test(b.line)) continue;      // the greeting of a message
+    const same = bom.find(o => b.kind === "exact" ? o.pick === b.pick && o.kind === "exact" : o.line.toLowerCase() === b.line.toLowerCase());
+    if (same) { same.want = Math.min(9999, same.want + b.want); if (same.line.toLowerCase() !== b.line.toLowerCase()) same.line += ", " + b.line; choose(same, same.pick); } else { choose(b, b.pick); bom.push(b); }
   }
-  drawBom(); $("result").hidden = false; $("result").scrollIntoView({block: "nearest"});
-  $("hr").focus({preventScroll: true});
+  if (!bom.length) return toast("We found no items in this list", 5000);
+  drawBom(); $("bomBox").showModal(); $("bomBox").scrollTop = 0; $("hr").focus({preventScroll: true});
 }
-const bomSum = () => bom.reduce((s, b) => s + (b.p ? b.p.price * b.q : 0), 0);
+const sold = b => chosen1(b) && !isOut(chosen1(b));      // a request has no price yet
+const bomSum = () => bom.reduce((s, b) => s + (sold(b) ? chosen1(b).price * b.q : 0), 0);
+const lineNote = b => { const p = chosen1(b); return !p ? "" : isOut(p) ? `<small class="bad">Out of stock. We add it as a request.</small>` : b.q > most(p.id) ? `<small class="bad">Only ${most(p.id)} in stock</small>` : packOf(p) && b.q !== b.want ? `<small>You wrote ${b.want}. One pack has ${packOf(p)} pieces.</small>` : ""; };
+const lineSum = b => sold(b) ? rs(chosen1(b).price * b.q) : b.pick ? "Request" : "";
+const newTab = p => `<a href="#p/${p.id}" target="_blank" rel="noopener" title="Opens in a new tab">${esc(p.name)}</a>`;
+function bomRow(b, i) {
+  const p = byId[b.ids[0]], tail = `<label class="qf"><span class="vh">Quantity of ${esc(b.line)}</span><input type="number" min="1" max="9999" value="${b.q}" data-bq="${i}"></label><b class="t" id="bt${i}">${lineSum(b)}</b><button class="x" type="button" data-bdel="${i}" aria-label="Remove ${esc(b.line)}">${X}</button>`;
+  if (b.kind === "exact") return `<li id="b${i}">${pic(p)}<div class="n">${newTab(p)}<small>You wrote: ${esc(b.line)}</small><span id="bn${i}">${lineNote(b)}</span></div>${tail}</li>`;
+  const opt = (v, body) => `<label class="bopt"><input type="radio" name="b${i}" value="${v}" data-bpick="${i}"${b.pick === v ? " checked" : ""}>${body}</label>`, item = o => opt(o.id, `${pic(o)}<span>${newTab(o)}<small>${esc(o.spec)}</small></span><b>${rs(o.price)}</b>`);
+  const later = opt("ask", `<span class="no">?</span><span>${b.kind === "maybe" ? "None of these" : "Ask the shop"}<small>${b.kind === "maybe" ? "Ask the shop for it" : "We tell you the price before you pay"}</small></span>`), like = b.ids.map(id => byId[id]).map(item).join("");
+  return `<li id="b${i}" class="ask${b.pick ? "" : " todo"}"><div class="n"><small>You wrote</small><b>${esc(b.line)}</b>${b.why ? `<small>${esc(b.why)}</small>` : ""}<span id="bn${i}">${lineNote(b)}</span></div>${tail}<div class="bopts" role="radiogroup" aria-label="${esc(b.line)}">${b.kind === "maybe" ? like + later : later + (like ? `<p>Similar, but not the same:</p>${like}` : "")}</div></li>`;
+}
 function drawBom() {
-  const hit = bom.filter(b => b.p).length;
-  $("result").innerHTML = `<div class="rh"><h2 id="hr" tabindex="-1">Your price list</h2><p>${hit} of ${plural(bom.length, "item")} found</p><button class="x" type="button" data-closebom aria-label="Close price list">${X}</button></div>
-  <ul>${bom.map((b, i) => `<li>${b.p ? pic(b.p) : `<span class="no">?</span>`}<div class="n">${b.p ? `<a href="#p/${b.p.id}">${esc(b.p.name)}</a>` : esc(b.line)}<small>${b.p ? `You wrote: ${esc(b.line)}` : "Not in the shop. We will check and tell you the price."}</small>${b.p && b.q > most(b.p.id) ? `<small class="bad">${isOut(b.p) ? "Out of stock. We add it as a request." : `Only ${b.p.stock} in stock`}</small>` : ""}</div>
-    <span class="u">${b.p ? rs(b.p.price) + " each" : ""}</span>
-    <label class="qf"><span class="vh">Quantity of ${esc(b.p ? b.p.name : b.line)}</span><input type="number" min="1" max="9999" value="${b.q}" data-bq="${i}"></label>
-    <b class="t" id="bt${i}">${b.p ? rs(b.p.price * b.q) : ""}</b><button class="x" type="button" data-bdel="${i}" aria-label="Remove ${esc(b.p ? b.p.name : b.line)}">${X}</button></li>`).join("")}</ul>
-  <div class="rf"><p>Total <b id="bsum">${rs(bomSum())}</b></p><button class="pill solid" type="button" data-addbom>Add order</button></div>`;
+  const rows = bom.map((b, i) => [b, i]), n = k => bom.filter(b => b.kind === k).length;
+  $("bomBox").innerHTML = `<div class="rh"><h2 id="hr" tabindex="-1">Check your item list</h2><button class="x" type="button" data-close aria-label="Close the list">${X}</button></div>
+  <p class="bsay">${Object.entries(KINDS).filter(([k]) => n(k)).map(([k, [t]]) => `<span class="${k}"><b>${n(k)}</b> ${t.split(",")[0].toLowerCase()}</span>`).join("")}</p>${cutOff ? `<p class="err">We read the first ${MOST} lines. ${plural(cutOff, "line")} at the end ${cutOff === 1 ? "is" : "are"} not in this list.</p>` : ""}
+  ${Object.entries(KINDS).filter(([k]) => n(k)).map(([k, [t, x]]) => `<section class="bk ${k}"><h3>${t}<small>${x}</small></h3><ul>${rows.filter(([b]) => b.kind === k).map(([b, i]) => bomRow(b, i)).join("")}</ul></section>`).join("")}
+  <div class="rf"><p>Total <b id="bsum"></b><small id="bleft" role="status"></small></p><button class="pill solid" type="button" data-confirmbom>Confirm and order</button></div>`;
+  bomFoot();
 }
-$("result").addEventListener("input", e => {
-  const i = e.target.dataset.bq; if (i === undefined) return;
-  const b = bom[i], n = Math.round(+e.target.value); if (!(n >= 1)) return;
-  b.q = b.p && !isOut(b.p) ? cap(b.p.id, n) : Math.min(9999, n); if (b.p) $("bt" + i).textContent = rs(b.p.price * b.q); $("bsum").textContent = rs(bomSum());
+function bomFoot() {
+  const left = bom.filter(b => !b.pick).length, later = bom.filter(b => b.pick && !sold(b)).length;
+  $("bsum").textContent = rs(bomSum()); $("bleft").textContent = left ? `${plural(left, "line")} to check first` : later ? `${plural(later, "request")} without a price yet` : "";
+  $("bomBox").querySelectorAll(".ask").forEach(li => li.classList.toggle("todo", !bom[+li.id.slice(1)].pick));
+}
+/* after the window is closed, a small bar on the front page keeps the list */
+$("bomBox").addEventListener("close", () => {
+  $("result").hidden = !bom.length; if (!bom.length) return;
+  $("result").innerHTML = `<h2>Your item list</h2><p>${plural(bom.length, "item")}, ${rs(bomSum())}</p><button class="pill solid" type="button" data-openbom>Open the list</button><button class="x" type="button" data-closebom aria-label="Remove the list">${X}</button>`;
 });
-$("result").addEventListener("change", e => { const i = e.target.dataset.bq; if (i !== undefined) e.target.value = bom[i].q; });
+$("bomBox").addEventListener("input", e => {
+  const i = e.target.dataset.bq; if (i === undefined) return;
+  const b = bom[i], n = Math.round(+e.target.value), p = chosen1(b); if (!(n >= 1)) return;
+  b.q = p && !isOut(p) ? cap(p.id, n) : Math.min(9999, n); b.want = b.q * (p && packOf(p) || 1); $("bt" + i).textContent = lineSum(b); $("bn" + i).innerHTML = lineNote(b); bomFoot();
+});
+$("bomBox").addEventListener("change", e => {
+  const {bq, bpick} = e.target.dataset; if (bq !== undefined) e.target.value = bom[bq].q; if (bpick === undefined) return;
+  const b = bom[bpick]; choose(b, e.target.value); $("bomBox").querySelector(`[data-bq="${bpick}"]`).value = b.q; $("bt" + bpick).textContent = lineSum(b); $("bn" + bpick).innerHTML = lineNote(b); bomFoot();
+});
+function confirmBom() {
+  const open = bom.findIndex(b => !b.pick);
+  if (open >= 0) { $("b" + open).scrollIntoView({block: "center"}); $("b" + open).querySelector("input[type=radio]").focus({preventScroll: true}); return; }
+  const items = {}, asks = []; let less = "";
+  for (const b of bom) { const p = chosen1(b); if (!p || isOut(p)) asks.push(`${b.q} x ${p ? p.name : b.line}`); else { items[p.id] = (items[p.id] || 0) + b.q; if (items[p.id] > most(p.id)) { items[p.id] = most(p.id); less = p.id; } } }
+  bom = []; $("bomBox").close(); $("bomText").value = "";
+  toCart({items, asks}, () => { goTo("#checkout"); if (less) toast(onlyText(less), 5000); });
+}
 $("bomForm").addEventListener("submit", e => {
   e.preventDefault(); const l = split($("bomText").value);
   if (l.length) match(l); else { toast("Paste your list first, or upload a sheet"); $("bomText").focus(); }
@@ -227,7 +274,7 @@ $("bomForm").addEventListener("submit", e => {
 $("pick").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", async () => {
   const f = $("file").files[0]; $("file").value = ""; if (!f) return;
-  try { match((await readSheet(f)).map(r => r.q ? r : parse(r.line))); }
+  try { match((await readSheet(f)).map(r => r.q || r.alt ? r : parse(r.line))); }
   catch (err) { toast(err instanceof TypeError || err instanceof RangeError ? "We could not read this file. Copy the items into the box instead." : err.message, 6000); }
 });
 
@@ -878,9 +925,10 @@ document.addEventListener("click", async e => {
   else if (d.add) { const all = add(d.add); save(); closeQuick(); toast(all ? byId[d.add].name + " added to cart" : onlyText(d.add), cartOpen() && all ? 0 : 2400); if (cartOpen() && cart.items[d.add]) flash(d.add); }
   else if (d.tab) show({tab: d.tab});
   else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your order"); }
-  else if (d.bdel) { bom.splice(+d.bdel, 1); if (bom.length) { drawBom(); $("hr").focus(); } else $("result").hidden = true; }
-  else if ("closebom" in d) { $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
-  else if ("addbom" in d) { const few = bom.filter(b => b.p && !isOut(b.p) ? !add(b.p.id, b.q) : ask(`${b.q} x ${b.p ? b.p.name : b.line}`)); if (few.length) toast(onlyText(few[0].p.id), 5000); bom = []; $("result").hidden = true; $("bomText").value = ""; save(); setCart(true, true); }
+  else if (d.bdel) { const y = $("bomBox").scrollTop; bom.splice(+d.bdel, 1); if (bom.length) { drawBom(); $("hr").focus({preventScroll: true}); $("bomBox").scrollTop = y; } else $("bomBox").close(); }
+  else if ("closebom" in d) { bom = []; $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
+  else if ("openbom" in d) { drawBom(); $("bomBox").showModal(); }
+  else if ("confirmbom" in d) confirmBom();
   else if (d.q) {
     const box = el.closest("#cart") || $("product");
     stepQty(cart.items, d.id, +d.q);
@@ -927,8 +975,8 @@ function shopChanged(d, known) {
   gone.forEach(id => delete cart.items[id]); favs = new Set([...favs].filter(id => byId[id]));
   if (edit) { for (const id in edit.items) if (!byId[id]) delete edit.items[id]; keepEdit(); }
   if (gone.length) toast(`${gone.map(id => names[id]).join(", ")} ${gone.length === 1 ? "is" : "are"} not in the shop any more`, 6000);
-  bom = bom.filter(b => !b.p || byId[b.p.id]).map(b => ({...b, p: b.p && byId[b.p.id]}));
-  drawInfo(); drawCats(); drawPopular(); drawGrid(); storeCart(); drawCart(false); storeFavs(); if (!$("result").hidden && bom.length) drawBom();
+  matcher = null; if (bom.length) { bom = bom.map(b => ({...b, ids: b.ids.filter(id => byId[id])})).map(b => (b.kind !== "none" && !b.ids.length) || (b.pick && b.pick !== "ask" && !byId[b.pick]) ? {...b, kind: "none", pick: "ask", why: ""} : b); if ($("bomBox").open) { const y = $("bomBox").scrollTop; drawBom(); $("bomBox").scrollTop = y; } }
+  drawInfo(); drawCats(); drawPopular(); drawGrid(); storeCart(); drawCart(false); storeFavs();
   const want = inHash();
   if (want !== shown) return route();
   if (catOf(shown)) drawCat(catOf(shown));
