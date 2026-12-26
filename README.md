@@ -15,6 +15,10 @@ Shop website for ProtoLab. Plain HTML, CSS and JavaScript with no build step: op
 | Excel template customers download | `protolab-item-list.xlsx` |
 | A 3D picture to a real photo | put the file in `photos/` and add `photo:"photos/name.jpg"` to the product |
 
+## Customer accounts
+
+`server/` holds the account server (Python standard library, one SQLite file). It runs on the shop's Raspberry Pi: copy the folder there and run `sudo bash install.sh`. Settings are in `/etc/protolab.env`, accounts in `/var/lib/protolab` with a daily backup. `accounts` in `SHOP` is its public address. When it is empty or not reachable, the shop still works without sign-in.
+
 All product pictures come from the 3D models in `js/models.js`. `js/models.js` is only used to draw them, not by the shop page. After changing a model, run `node tools/render.js` to redraw the pictures in `img/`.
 
 The test site is served by GitHub Pages from the `gh-pages` branch. To update it: `git push origin develop develop:gh-pages`.

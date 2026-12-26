@@ -8,6 +8,11 @@ const pic = p => `<img src="${esc(p.photo || `img/${p.id}.webp`)}" alt="" width=
 const X = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3l14 14M17 3L3 17"/></svg>`;
 const EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const eye = (p, off) => `<button class="eye" type="button" data-quick="${p.id}" aria-label="Quick view of ${p.name}"${off ? ` tabindex="-1" aria-hidden="true"` : ""}>${EYE}</button>`;
+const HEART = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500S3 15 3 8.800A4.800 4.800 0 0 1 12 6.500a4.800 4.800 0 0 1 9 2.300c0 6.200-9 11.700-9 11.700z"/></svg>`;
+let favs = new Set();
+try { favs = new Set((JSON.parse(localStorage.getItem("protolab-favs")) || []).filter(id => byId[id])); } catch {}
+const storeFavs = () => { try { localStorage.setItem("protolab-favs", JSON.stringify([...favs])); } catch {} };
+const heart = p => `<button class="heart" type="button" data-fav="${p.id}" aria-pressed="${favs.has(p.id)}" aria-label="Save ${p.name} to favourites">${HEART}</button>`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /* ---------- matching typed text to products ---------- */
@@ -76,7 +81,7 @@ $("cats").innerHTML = CATEGORIES.map(([k, n]) => `<button class="pill" type="but
 }
 
 /* ---------- product grid ---------- */
-const tile = p => `<article><div class="pw"><a class="pic" href="#p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a>${eye(p)}</div>
+const tile = p => `<article><div class="pw"><a class="pic" href="#p/${p.id}" tabindex="-1" aria-hidden="true">${pic(p)}</a>${heart(p)}${eye(p)}</div>
     <h3><a href="#p/${p.id}">${p.name}</a></h3><p>${rs(p.price)}</p>
     <button class="add" type="button" data-add="${p.id}" aria-label="Add ${p.name} to cart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg></button></article>`;
 let view = {tab: "new"};
@@ -179,11 +184,12 @@ try {
   }
 } catch {}
 const sum = () => Object.entries(cart.items).reduce((s, [id, q]) => s + byId[id].price * q, 0);
-function keep() {
+function storeCart() {
   try { localStorage.setItem("protolab-cart", JSON.stringify(cart)); } catch {}
   const n = Object.values(cart.items).reduce((s, q) => s + q, 0) + cart.asks.length;
   $("cartCount").textContent = n > 999 ? "999+" : n;
 }
+const keep = () => { storeCart(); syncSoon(); };
 function save() { keep(); drawCart(); }
 let timer;
 function toast(t, ms = 2400) { $("toast").textContent = t; $("toast").classList.toggle("on", ms > 0); clearTimeout(timer); timer = setTimeout(() => $("toast").classList.remove("on"), ms); }
@@ -191,7 +197,7 @@ const add = (id, q = 1) => { cart.items[id] = Math.min(9999, (cart.items[id] || 
 const ask = t => { t = t.slice(0, 120); if (t && !cart.asks.includes(t)) cart.asks.push(t); };
 
 const orderText = () => ["ProtoLab order", ...Object.entries(cart.items).map(([id, q]) => `${q} x ${byId[id].name} - ${rs(byId[id].price * q)}`),
-  ...(cart.asks.length ? ["", "Can you get:", ...cart.asks.map(a => "- " + a)] : []), "", `Total before delivery: ${rs(sum())}`].join("\n").replace(/\u00a0/g, " ");
+  ...(cart.asks.length ? ["", "Can you get:", ...cart.asks.map(a => "- " + a)] : []), "", `Total before delivery: ${rs(sum())}`, ...(me ? ["", `Name: ${me.name}`, ...(me.phone ? [`Phone: ${me.phone}`] : []), ...(me.address || me.city ? [`Deliver to: ${[me.address, me.city].filter(Boolean).join(", ")}`] : [])] : [])].join("\n").replace(/\u00a0/g, " ");
 const cartPic = p => pic(p).replace(' loading="lazy"', ' decoding="sync"');
 function drawCart() {
   const rows = Object.entries(cart.items), top = $("cart").querySelector(".items")?.scrollTop || 0;
@@ -207,6 +213,7 @@ function drawPay() {
   const left = SHOP.freeDelivery - sum(), wa = SHOP.whatsapp.replace(/\D/g, "");
   $("pay").hidden = !Object.keys(cart.items).length && !cart.asks.length;
   $("pay").innerHTML = `<p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
+    ${me ? `<a class="to" href="#account">${me.address || me.city ? `Deliver to: ${esc([me.address, me.city].filter(Boolean).join(", "))}` : "Add your delivery address"}</a>` : ""}
     ${wa ? `<a class="pill solid" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(orderText())}">Send order<span> on WhatsApp</span></a>` : `<button class="pill solid" type="button" data-copy>Copy order<span> message</span></button>`}
     ${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}`;
 }
@@ -241,7 +248,6 @@ function setCart(open, focus) {
 }
 $("openCart").addEventListener("click", () => setCart(!cartOpen(), !cartOpen()));
 $("cart").addEventListener("keydown", e => { if (e.key === "Escape") setCart(false, true); });
-$("signIn").addEventListener("click", () => $("account").showModal());
 
 /* ---------- quick view ---------- */
 /* mouse over the eye: a card beside it that goes away with the mouse. Click or tap: the same card in the middle, until it is closed. */
@@ -288,6 +294,7 @@ const title = document.title;
 function drawProduct(id) {
   const p = byId[id], d = DETAILS[id] || {text: [p.info], spec: [p.spec]}, name = p.full || p.name, cat = p.cat.split(" ")[0], stock = p.stock ?? SHOP.stock;
   const line = s => { const i = s.indexOf(": "); return i < 0 ? ["", s] : [s.slice(0, i), s.slice(i + 2)]; };
+  const save1 = `<button class="pill save" type="button" data-fav="${id}" aria-pressed="${favs.has(id)}">${HEART}<span>${favs.has(id) ? "Saved" : "Save"}</span></button>`;
   const same = PRODUCTS.filter(o => o.cat.split(" ").some(c => p.cat.split(" ").includes(c))).map(o => o.id);
   const more = [...new Set([...p.with, ...same, ...p.with.flatMap(w => byId[w].with), ...POPULAR])].filter(i => i !== id).slice(0, 7);
   $("product").innerHTML = `<nav class="crumbs pill" aria-label="You are here"><a href="#top">Home</a><button type="button" data-cat="${cat}">${CATEGORIES.find(c => c[0] === cat)[1].replace("&", "&amp;")}</button><span aria-current="page">${name}</span></nav>
@@ -296,19 +303,19 @@ function drawProduct(id) {
       <p class="price">${rs(p.price)}</p><p class="stock">Status: <b${stock > 0 ? "" : ` class="out"`}>${stock > 0 ? stock + " in stock" : "Out of stock"}</b></p>
       <div class="qi"><h2>Quick Info</h2><ul>${d.spec.slice(0, 6).map(s => { const [k, v] = line(s); return `<li>${k ? k + ": " : ""}<b>${v}</b></li>`; }).join("")}</ul></div>
       ${stock > 0 ? `<div class="qrow"><div class="qty"><button type="button" data-pq="-1" aria-label="One less">−</button><input id="pq" type="number" min="1" max="9999" value="1" aria-label="Quantity"><button type="button" data-pq="1" aria-label="One more">+</button></div>
-      <button class="pill solid" type="button" data-addmany="${id}">${document.querySelector("#openCart svg").outerHTML}Add to cart</button></div>` : `<button class="pill solid" type="button" data-ask="${name}">Ask for this item</button>`}</div></div>
+      <button class="pill solid" type="button" data-addmany="${id}">${document.querySelector("#openCart svg").outerHTML}Add to cart</button>${save1}</div>` : `<div class="qrow"><button class="pill solid ask" type="button" data-ask="${name}">Ask for this item</button>${save1}</div>`}</div></div>
   <div class="about"><section><h2>Description</h2>${d.text.map(t => `<p>${t}</p>`).join("")}</section>
     <section><h2>Specification</h2><dl>${d.spec.map(s => { const [k, v] = line(s); return `<div><dt>${k}</dt><dd>${v}</dd></div>`; }).join("")}</dl></section></div>
   <section aria-labelledby="hrel"><h2 id="hrel">Related products</h2><div class="grid">${more.map(i => tile(byId[i])).join("")}</div></section>`;
 }
-const inHash = () => { const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
+const inHash = () => { if (/^#(account$|reset\/)/.test(location.hash)) return "@account"; const m = location.hash.match(/^#p\/(\w+)$/); return m && byId[m[1]] ? m[1] : null; };
 function setPage(id) {
   if (id === shown) return false;
   closeQuick(); closeSugg();
   if (!shown) homeY = scrollY;
   shown = id; $("home").hidden = !!id; $("product").hidden = !id;
-  if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); }
-  document.title = id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
+  if (id === "@account") drawAccount(); else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
+  document.title = id === "@account" ? "My Account | ProtoLab" : id ? `${byId[id].full || byId[id].name} | ProtoLab` : title;
   return true;
 }
 function goHome() { if (shown) { setPage(null); history.pushState(null, "", "#shop"); } }
@@ -330,6 +337,145 @@ document.addEventListener("click", e => {
   } else clicked = to;
 });
 $("product").addEventListener("change", e => { if (e.target.id === "pq") e.target.value = Math.min(9999, Math.max(1, Math.round(+e.target.value) || 1)); });
+
+/* ---------- customer accounts (server/accounts.py) ---------- */
+/* The cart and favourites always live in this browser too, so the shop works without an account or a server.
+   base = what the account had at the last sync. Only the difference is sent, so two devices do not overwrite each other. */
+let me = null, login = null, base = {items: {}, asks: [], favs: []}, server = null, syncTimer, syncing = false, syncAgain = false, lastSync = 0;
+try { const l = JSON.parse(localStorage.getItem("protolab-login")); if (l && l.token) { login = l.token; me = l.me; base = l.base || base; } } catch {}
+const keepLogin = () => { try { login ? localStorage.setItem("protolab-login", JSON.stringify({token: login, me, base})) : localStorage.removeItem("protolab-login"); } catch {} };
+
+async function api(act, data) {
+  let r, d;
+  try {
+    r = await fetch(SHOP.accounts + "/" + act, {method: data ? "POST" : "GET", signal: AbortSignal.timeout(30000), ...(data ? {body: JSON.stringify(data)} : {}),
+      headers: {...(data ? {"Content-Type": "application/json"} : {}), ...(login ? {Authorization: "Bearer " + login} : {})}});
+    d = await r.json();
+  } catch { throw Object.assign(new Error("We cannot reach the accounts right now. You can still order without signing in."), {status: 0}); }
+  if (!r.ok) throw Object.assign(new Error(d.error || "Something went wrong."), {status: r.status});
+  return d;
+}
+const state = () => ({items: {...cart.items}, asks: [...cart.asks], favs: [...favs]});
+const listDiff = (was, is) => Object.fromEntries([...is.filter(x => !was.includes(x)).map(x => [x, true]), ...was.filter(x => !is.includes(x)).map(x => [x, false])]);
+const itemDiff = (was, is) => Object.fromEntries([...new Set([...Object.keys(was), ...Object.keys(is)])].filter(k => (was[k] || 0) !== (is[k] || 0)).map(k => [k, is[k] || 0]));
+const diff = (was, is) => ({items: itemDiff(was.items, is.items), asks: listDiff(was.asks, is.asks), favs: listDiff(was.favs, is.favs)});
+const changed = d => Object.keys(d.items).length + Object.keys(d.asks).length + Object.keys(d.favs).length > 0;
+/* keeps the order the customer sees and puts new things at the end */
+const patch = (list, d) => [...list.filter(x => d[x] !== false), ...Object.keys(d).filter(x => d[x] && !list.includes(x))];
+
+async function sync() {
+  clearTimeout(syncTimer); if (!login) return; if (syncing) { syncAgain = true; return; }
+  syncing = true; const token = login, sent = state();
+  try {
+    const d = await api("sync", diff(base, sent)); if (login !== token) return;
+    base = {items: Object.fromEntries(Object.entries(d.items).filter(([k]) => byId[k])), asks: d.asks, favs: d.favs.filter(k => byId[k])}; me = d.me; lastSync = Date.now(); keepLogin();
+    const inc = diff(sent, base);   // what other devices changed. Anything pressed here while we waited stays.
+    if (changed(inc)) {
+      for (const [k, q] of Object.entries(inc.items)) if ((cart.items[k] || 0) === (sent.items[k] || 0)) { if (q) cart.items[k] = q; else delete cart.items[k]; }
+      cart.asks = patch(cart.asks, inc.asks); favs = new Set(patch([...favs], inc.favs));
+      storeCart(); storeFavs(); drawCart(); drawHearts();
+    }
+    drawWho();
+  } catch (e) { if (e.status === 401 && login === token) { signedOut(false); toast("Please sign in again", 4000); } }
+  finally { syncing = false; if (syncAgain) { syncAgain = false; syncSoon(); } }
+}
+const syncSoon = () => { if (login) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 700); } };
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastSync > 3000) sync(); });
+
+/* favourites */
+function drawHearts() {
+  document.querySelectorAll("[data-fav]").forEach(b => { const on = favs.has(b.dataset.fav); b.setAttribute("aria-pressed", on); if (b.lastElementChild.tagName === "SPAN") b.lastElementChild.textContent = on ? "Saved" : "Save"; });
+  if (shown === "@account" && $("favgrid")) drawFavs();
+}
+const drawFavs = () => { $("favgrid").innerHTML = [...favs].map(id => tile(byId[id])).join("") || `<p class="none">Nothing saved yet. Press the heart on a product to keep it here.</p>`; $("favgrid").querySelectorAll("[data-fav]").forEach(b => b.setAttribute("aria-pressed", true)); };
+
+/* the button at the top */
+function drawWho() { $("signIn").textContent = me ? me.name.split(" ")[0] || "My Account" : "Sign In"; $("signIn").classList.toggle("in", !!me); $("signIn").setAttribute("aria-label", me ? `My account, ${me.name}` : "Sign In"); }
+$("signIn").addEventListener("click", () => { clicked = "#account"; location.hash = "#account"; if (shown === "@account") scrollTo({top: 0}); });
+
+function signedIn(d) { login = d.token; me = d.me; base = {items: {}, asks: [], favs: []}; keepLogin(); drawWho(); drawCart(); sync(); }
+function signedOut(clear) {
+  login = null; me = null; base = {items: {}, asks: [], favs: []}; keepLogin(); clearTimeout(syncTimer);
+  if (clear) { cart = {items: {}, asks: []}; favs = new Set(); storeCart(); storeFavs(); }   // the next person on this computer starts empty
+  drawWho(); drawCart(); drawHearts(); if (shown === "@account") drawAccount();
+}
+
+const field = (id, label, more = "", value = "") => `<label class="f" for="${id}"><span>${label}</span><input class="pill" id="${id}" name="${id}" value="${esc(value)}" ${more}></label>`;
+const passField = (id, label, auto) => `<label class="f" for="${id}"><span>${label}</span><span class="pw2"><input class="pill" id="${id}" name="${id}" type="password" autocomplete="${auto}" maxlength="200" required${auto === "new-password" ? ` minlength="8"` : ""}><button type="button" data-peekpass="${id}" aria-label="Show the password" aria-pressed="false">${EYE}</button></span></label>`;
+const TICK = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.500l4 4 8-9"/></svg>`;
+let mode = "in";
+function drawAccount() {
+  if (me) return drawMine();
+  const token = (location.hash.match(/^#reset\/([\w-]+)$/) || [])[1], m = token ? "reset" : mode;
+  const T = {in: ["Sign in", "Welcome back."], up: ["Create your account", "It is free and takes less than a minute."], forgot: ["Forgot your password?", "Type your email and we send you a link to set a new one."], reset: ["Set a new password", "Choose a new password for your account."]}[m];
+  $("product").innerHTML = `<div class="acc"><section class="panel why"><h2>Your ProtoLab account</h2><ul><li>${TICK}Your name and address are ready for the next order</li><li>${TICK}The same cart on your phone and your computer</li><li>${TICK}Save the products you like</li></ul><p>You can also order without an account.</p></section>
+  <section class="card"><h1 id="pn" tabindex="-1">${T[0]}</h1><p class="sub">${T[1]}</p><p class="err" id="err" role="alert" hidden></p>
+    ${m === "in" || m === "up" ? `<div id="gbox" hidden><div id="gbtn"></div><p class="or"><span>or with email</span></p></div>` : ""}
+    <form id="accForm" data-mode="${m}">
+      ${m === "up" ? field("name", "Your name", `autocomplete="name" maxlength="80" required`) : ""}
+      ${m !== "reset" ? field("email", "Email", `type="email" autocomplete="${m === "up" ? "email" : "username"}" maxlength="254" required`) : ""}
+      ${m !== "forgot" ? passField("password", m === "in" ? "Password" : "Password, 8 characters or more", m === "in" ? "current-password" : "new-password") : ""}
+      ${m === "in" ? `<button class="link" type="button" data-mode="forgot">Forgot your password?</button>` : ""}
+      <button class="pill solid" type="submit">${{in: "Sign in", up: "Create account", forgot: "Send the link", reset: "Save and sign in"}[m]}</button></form>
+    <p class="swap">${m === "in" ? `New here? <button class="link" type="button" data-mode="up">Create an account</button>` : `${m === "up" ? "Already have an account? " : ""}<button class="link" type="button" data-mode="in">Go to sign in</button>`}</p></section></div>`;
+  ready(m);
+}
+function drawMine() {
+  $("product").innerHTML = `<div class="mine"><div class="hi"><h1 id="pn" tabindex="-1">Hello, ${esc(me.name.split(" ")[0] || "there")}</h1><p>${esc(me.email)}</p><button class="pill" type="button" data-signout>Sign out</button></div>
+  <div class="acc two"><section class="card"><h2>Your details</h2><p class="sub">We add them to your order message, so you do not type them again.</p><p class="err" id="err" role="alert" hidden></p>
+    <form id="detForm">${field("name", "Name", `autocomplete="name" maxlength="80" required`, me.name)}${field("phone", "Phone", `type="tel" autocomplete="tel" maxlength="30"`, me.phone)}
+      ${field("address", "Delivery address", `autocomplete="street-address" maxlength="300"`, me.address)}${field("city", "City", `autocomplete="address-level2" maxlength="80"`, me.city)}
+      <button class="pill solid" type="submit">Save details</button></form></section>
+  <section class="card"><h2>${me.password ? "Change password" : "Add a password"}</h2><p class="sub">${me.password ? "Your other devices will be signed out." : "You sign in with Google. A password lets you use your email too."}</p><p class="err" id="err2" role="alert" hidden></p>
+    <form id="passForm"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden>${me.password ? passField("old", "Password now", "current-password") : ""}${passField("password", "New password, 8 characters or more", "new-password")}<button class="pill" type="submit">Save password</button></form>
+    <details><summary>Delete my account</summary><p>This removes your details, cart and favourites from our server. It cannot be undone.</p><form id="delForm">${me.password ? passField("delpass", "Your password", "current-password") : ""}<button class="pill danger" type="submit">Delete my account</button></form></details></section></div>
+  <section aria-labelledby="hf"><h2 id="hf">Your favourites</h2><div class="grid" id="favgrid"></div></section></div>`;
+  drawFavs();
+}
+function fail(text, box = "err") { const e = $(box); if (e) { e.textContent = text; e.hidden = !text; if (text) e.scrollIntoView({block: "nearest"}); } }
+
+/* what the server can do now: the Google button appears only when it is set up */
+async function ready(m) {
+  if (!SHOP.accounts) return fail("Customer accounts are not open yet. You can order without one: fill the cart and send it to us.");
+  try { server = server || await api("config"); } catch (e) { return fail(e.message); }
+  if (m === "forgot" && !server.reset) { fail(`We cannot send emails yet. Call us on ${SHOP.phone} and we will help you.`); $("accForm").hidden = true; }
+  if (!server.google || !$("gbox")) return;
+  if (!window.google?.accounts) {
+    const ok = await new Promise(done => { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.onload = () => done(true); s.onerror = () => done(false); document.head.append(s); });
+    if (!ok) return;
+  }
+  if (!$("gbox")) return;
+  google.accounts.id.initialize({client_id: server.google, callback: async r => { try { enter(await api("google", {credential: r.credential})); } catch (e) { fail(e.message); } }});
+  $("gbox").hidden = false; google.accounts.id.renderButton($("gbtn"), {theme: "outline", size: "large", shape: "pill", text: "continue_with", width: Math.min(380, $("gbox").clientWidth)});
+}
+function enter(d) {
+  mode = "in"; signedIn(d); toast(`Welcome, ${me.name.split(" ")[0]}`);
+  if (location.hash.startsWith("#reset/")) history.replaceState(null, "", "#account");
+  if (shown === "@account") { drawAccount(); scrollTo({top: 0, behavior: "instant"}); $("pn").focus({preventScroll: true}); }
+}
+$("product").addEventListener("submit", async e => {
+  e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f)), b = f.querySelector("[type=submit]"), box = f.id === "passForm" || f.id === "delForm" ? "err2" : "err";
+  if (b.disabled) return; b.disabled = true; fail("", box);
+  try {
+    if (f.id === "accForm") {
+      const m = f.dataset.mode;
+      if (m === "in") enter(await api("login", v));
+      else if (m === "up") enter(await api("signup", v));
+      else if (m === "reset") enter(await api("reset", {...v, token: location.hash.slice(7)}));
+      else { await api("forgot", v); f.outerHTML = `<p class="ok">If there is an account for ${esc(v.email)}, the link is on its way. Check the spam folder too. It works for 30 minutes.</p>`; }
+    } else if (f.id === "detForm") { me = (await api("details", v)).me; keepLogin(); drawWho(); drawCart(); $("pn").textContent = "Hello, " + me.name.split(" ")[0]; toast("Your details are saved"); }
+    else if (f.id === "passForm") { const d = await api("password", v); login = d.token; me = d.me; keepLogin(); drawMine(); toast("Your password is saved"); }
+    else if (f.id === "delForm") { await api("delete", {password: v.delpass || ""}); mode = "in"; signedOut(true); toast("Your account is deleted", 4000); }
+  } catch (x) { if (x.status === 401 && login) { signedOut(false); fail("Please sign in again."); } else fail(x.message, box); }
+  b.disabled = false;
+});
+document.addEventListener("click", async e => {
+  const el = e.target.closest("button"); if (!el) return; const d = el.dataset;
+  if (d.fav) { favs.has(d.fav) ? favs.delete(d.fav) : favs.add(d.fav); storeFavs(); syncSoon(); toast(favs.has(d.fav) ? byId[d.fav].name + " saved to your favourites" : "Removed from your favourites"); drawHearts(); }
+  else if (d.mode && el.type === "button") { mode = d.mode; if (location.hash.startsWith("#reset/")) history.replaceState(null, "", "#account"); const typed = $("email")?.value; drawAccount(); if (typed && $("email")) $("email").value = typed; $("pn").focus({preventScroll: true}); }
+  else if (d.peekpass) { const i = $(d.peekpass), on = i.type === "password"; i.type = on ? "text" : "password"; el.setAttribute("aria-pressed", on); }
+  else if ("signout" in d) { el.disabled = true; await sync(); try { await api("logout", {}); } catch {} mode = "in"; signedOut(true); toast("You are signed out"); scrollTo({top: 0}); }
+});
 
 /* ---------- shared clicks ---------- */
 document.addEventListener("click", async e => {
@@ -380,5 +526,5 @@ $("contact").innerHTML = `<div class="cols">
   <div class="end"><p>© ${new Date().getFullYear()} ProtoLab. All rights reserved.${SHOP.preview ? "<small>Test site. Prices and stock are samples and orders are not open yet.</small>" : ""}</p>
   ${SHOP.cards ? `<span class="pays"><svg viewBox="0 0 48 30" role="img" aria-label="Visa"><text x="24" y="21" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="16.500" fill="#1a1f71" stroke="none">VISA</text></svg><svg viewBox="0 0 48 30" role="img" aria-label="Mastercard"><g stroke="none"><circle cx="18.500" cy="15" r="9.500" fill="#eb001b"/><circle cx="29.500" cy="15" r="9.500" fill="#f79e1b"/><path d="M24 7.250a9.500 9.500 0 0 1 0 15.500 9.500 9.500 0 0 1 0-15.500z" fill="#ff5f00"/></g></svg></span>` : ""}
   <a class="totop" href="#top" aria-label="Back to top"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 12.500l6-6 6 6"/></svg></a></div>`;
-drawGrid(); save(); route();
+drawGrid(); storeCart(); drawCart(); drawWho(); route(); sync();
 })();
