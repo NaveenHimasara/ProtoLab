@@ -176,30 +176,68 @@ try {
   }
 } catch {}
 const sum = () => Object.entries(cart.items).reduce((s, [id, q]) => s + byId[id].price * q, 0);
-function save() {
+function keep() {
   try { localStorage.setItem("protolab-cart", JSON.stringify(cart)); } catch {}
-  $("cartCount").textContent = Object.values(cart.items).reduce((s, q) => s + q, 0) + cart.asks.length;
-  drawCart();
+  const n = Object.values(cart.items).reduce((s, q) => s + q, 0) + cart.asks.length;
+  $("cartCount").textContent = n > 999 ? "999+" : n;
 }
+function save() { keep(); drawCart(); }
 let timer;
-function toast(t, ms = 2400) { $("toast").textContent = t; $("toast").classList.add("on"); clearTimeout(timer); timer = setTimeout(() => $("toast").classList.remove("on"), ms); }
+function toast(t, ms = 2400) { $("toast").textContent = t; $("toast").classList.toggle("on", ms > 0); clearTimeout(timer); timer = setTimeout(() => $("toast").classList.remove("on"), ms); }
 const add = (id, q = 1) => { cart.items[id] = Math.min(9999, (cart.items[id] || 0) + q); };
 const ask = t => { t = t.slice(0, 120); if (t && !cart.asks.includes(t)) cart.asks.push(t); };
 
 const orderText = () => ["ProtoLab order", ...Object.entries(cart.items).map(([id, q]) => `${q} x ${byId[id].name} - ${rs(byId[id].price * q)}`),
   ...(cart.asks.length ? ["", "Can you get:", ...cart.asks.map(a => "- " + a)] : []), "", `Total before delivery: ${rs(sum())}`].join("\n").replace(/\u00a0/g, " ");
+const cartPic = p => pic(p).replace(' loading="lazy"', ' decoding="sync"');
 function drawCart() {
-  const rows = Object.entries(cart.items), any = rows.length || cart.asks.length, left = SHOP.freeDelivery - sum(), wa = SHOP.whatsapp.replace(/\D/g, "");
-  $("cart").innerHTML = `<div class="dh"><h2 id="hc">Cart</h2><button class="x" type="button" data-close aria-label="Close cart">${X}</button></div>
-  <ul class="items">${rows.map(([id, q]) => `<li>${pic(byId[id])}<div>${byId[id].name}<small>${rs(byId[id].price * q)}</small></div>
-    <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${byId[id].name}">−</button><b>${q}</b><button type="button" data-q="1" data-id="${id}" aria-label="One more ${byId[id].name}">+</button></div></li>`).join("")}
-    ${cart.asks.map((a, i) => `<li><span class="no">?</span><div>${esc(a)}<small>Request, price to be confirmed</small></div><div class="qty"><button type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">−</button></div></li>`).join("")}
-    ${any ? "" : `<li class="none">Your cart is empty. Add a product or paste your item list.</li>`}</ul>
-  ${any ? `<div class="pay"><p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
-    ${wa ? `<a class="pill solid" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(orderText())}">Send order on WhatsApp</a>` : `<button class="pill solid" type="button" data-copy>Copy order message</button>`}
-    ${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}</div>` : ""}`;
+  const rows = Object.entries(cart.items), top = $("cart").querySelector(".items")?.scrollTop || 0;
+  $("cart").innerHTML = `<div class="dh"><h2 id="hc" tabindex="-1">Cart</h2><button class="x" type="button" data-closecart aria-label="Close cart">${X}</button></div>
+  <ul class="items">${rows.map(([id, q]) => { const n = byId[id].name; return `<li data-row="${id}">${cartPic(byId[id])}<button class="nm" type="button" data-open="${id}">${n}</button><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button>
+    <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-q="1" data-id="${id}" aria-label="One more ${n}">+</button></div><b class="lt">${rs(byId[id].price * q)}</b></li>`; }).join("")}
+    ${cart.asks.map((a, i) => `<li><span class="no">?</span><span class="nm">${esc(a)}</span><button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button><small>Request, price to be confirmed</small></li>`).join("")}
+    ${rows.length || cart.asks.length ? "" : `<li class="none">Your cart is empty. Press + on any product to add it here.</li>`}</ul><div class="pay" id="pay"></div>`;
+  $("cart").querySelector(".items").scrollTop = top;
+  drawPay();
 }
-$("openCart").addEventListener("click", () => $("cart").showModal());
+function drawPay() {
+  const left = SHOP.freeDelivery - sum(), wa = SHOP.whatsapp.replace(/\D/g, "");
+  $("pay").hidden = !Object.keys(cart.items).length && !cart.asks.length;
+  $("pay").innerHTML = `<p>${left > 0 ? `Add ${rs(left)} more for free delivery.` : "This order gets free delivery."}</p><div class="row"><span>Total</span><span>${rs(sum())}</span></div>
+    ${wa ? `<a class="pill solid" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(orderText())}">Send order<span> on WhatsApp</span></a>` : `<button class="pill solid" type="button" data-copy>Copy order<span> message</span></button>`}
+    ${SHOP.preview ? "<small>Test site. Prices are samples and orders are not open yet.</small>" : ""}`;
+}
+/* typing a quantity in the cart: only the numbers change, so the box keeps its cursor */
+$("cart").addEventListener("input", e => {
+  const id = e.target.dataset.cq, n = Math.round(+e.target.value); if (!id || !(n >= 1)) return;
+  cart.items[id] = Math.min(9999, n); keep(); drawPay();
+  e.target.closest("li").querySelector(".lt").textContent = rs(byId[id].price * cart.items[id]);
+});
+$("cart").addEventListener("change", e => { const id = e.target.dataset.cq; if (id) e.target.value = cart.items[id]; });
+/* the item just added: bring it into view and light it up */
+function flash(id) {
+  const li = $("cart").querySelector(`[data-row="${id}"]`), box = li.parentNode;
+  const t = li.offsetTop - box.offsetTop;
+  if (t < box.scrollTop || t + li.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = t - box.clientHeight + li.offsetHeight + 10;
+  li.classList.add("new");
+}
+
+/* The cart is a side panel of the page, not a window over it. The page gets narrower and stays usable. */
+const root = document.documentElement, cartOpen = () => !$("cart").hidden;
+function setCart(open, focus) {
+  if (open !== cartOpen()) {
+    // the page changes width, so hold the thing the customer is looking at in its place
+    const mark = scrollY > 40 && [...document.querySelectorAll(".grid article,.result,.promise,.hero>*,.cols>*")].find(el => { const r = el.getBoundingClientRect(); return r.height && r.top >= -r.height / 3; });
+    const was = mark && mark.getBoundingClientRect().top;
+    root.style.overflowAnchor = "none";
+    $("cart").hidden = !open; root.classList.toggle("cart-open", open); $("openCart").setAttribute("aria-expanded", open);
+    if (mark) scrollBy({top: mark.getBoundingClientRect().top - was, behavior: "instant"});
+    requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ""; }));
+  }
+  if (focus) (open ? $("hc") : $("openCart")).focus({preventScroll: true});
+}
+$("openCart").addEventListener("click", () => setCart(!cartOpen(), !cartOpen()));
+$("cart").addEventListener("keydown", e => { if (e.key === "Escape") setCart(false, true); });
 $("signIn").addEventListener("click", () => $("account").showModal());
 
 /* ---------- product detail ---------- */
@@ -219,23 +257,26 @@ document.addEventListener("click", async e => {
   const el = e.target.closest("button"); if (!el) return;
   const d = el.dataset;
   if (d.open) openDetail(d.open);
-  else if (d.add) { add(d.add); save(); if ($("detail").open) $("detail").close(); toast(byId[d.add].name + " added to cart"); }
+  else if (d.add) { add(d.add); save(); if ($("detail").open) $("detail").close(); toast(byId[d.add].name + " added to cart", cartOpen() ? 0 : 2400); if (cartOpen()) flash(d.add); }
   else if (d.tab) show({tab: d.tab});
   else if (d.cat) show(view.cat === d.cat ? {tab: "new"} : {cat: d.cat}, true);
   else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your order"); }
   else if (d.bdel) { bom.splice(+d.bdel, 1); if (bom.length) { drawBom(); $("hr").focus(); } else $("result").hidden = true; }
   else if ("closebom" in d) { $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
-  else if ("addbom" in d) { bom.forEach(b => b.p ? add(b.p.id, b.q) : ask(`${b.q} x ${b.line}`)); bom = []; $("result").hidden = true; $("bomText").value = ""; save(); $("cart").showModal(); }
+  else if ("addbom" in d) { bom.forEach(b => b.p ? add(b.p.id, b.q) : ask(`${b.q} x ${b.line}`)); bom = []; $("result").hidden = true; $("bomText").value = ""; save(); setCart(true, true); }
   else if (d.q) {
     cart.items[d.id] = Math.min(9999, cart.items[d.id] + +d.q); if (cart.items[d.id] < 1) delete cart.items[d.id];
-    save(); ($("cart").querySelector(`[data-id="${d.id}"][data-q="${d.q}"]`) || $("cart").querySelector("[data-close]")).focus();
+    save(); ($("cart").querySelector(`[data-id="${d.id}"][data-q="${d.q}"]`) || $("hc")).focus();
   }
-  else if (d.unask) { cart.asks.splice(+d.unask, 1); save(); $("cart").querySelector("[data-close]").focus(); }
+  else if (d.remove) { delete cart.items[d.remove]; save(); $("hc").focus(); }
+  else if (d.unask) { cart.asks.splice(+d.unask, 1); save(); $("hc").focus(); }
+  else if ("closecart" in d) setCart(false, true);
+  else if (d.go === "openCart") setCart(true, true);
   else if (d.go) $(d.go).click();
   else if (d.policy) { const [t, l] = POLICIES[d.policy]; $("policy").innerHTML = `<div class="dt"><h2 id="hpol">${t}</h2><ul>${l.map(x => `<li>${x}</li>`).join("")}</ul>${SHOP.preview ? "<small>Draft text for the test site.</small>" : ""}<button class="pill solid" type="button" data-close>OK</button></div>`; $("policy").showModal(); }
   else if ("close" in d) el.closest("dialog").close();
   else if ("copy" in d) {
-    try { await navigator.clipboard.writeText(orderText()); el.textContent = "Copied. Paste it in a message to us"; }
+    try { await navigator.clipboard.writeText(orderText()); el.textContent = "Copied"; toast("Order copied. Paste it in a message to us", 4000); }
     catch { el.insertAdjacentHTML("beforebegin", `<textarea rows="6" readonly aria-label="Order message">${esc(orderText())}</textarea>`); el.remove(); }
   }
 });
