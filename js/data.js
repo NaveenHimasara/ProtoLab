@@ -7,6 +7,10 @@ const SHOP = {
   address: "",    // shown in the footer
   map: "",        // Google Maps link for "Store Location"
   hours: "Weekdays 9:30 AM to 6:30 PM | Saturday 10:00 AM to 5:00 PM",
+  days: [["Monday to Friday", "9:30 AM to 6:30 PM"], ["Saturday", "10:00 AM to 5:00 PM"]],  // shown in the footer
+  // Full page links. An empty one shows its icon without a link during the test stage and is hidden after it.
+  social: {facebook: "", instagram: "", youtube: "", x: ""},
+  cards: true,    // Visa and Mastercard logos in the footer. Set false if you do not take cards.
   freeDelivery: 25000,  // rupees
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.
 };
@@ -18,7 +22,7 @@ const CATEGORIES = [
 ];
 
 /* What the front page shows, by product id */
-const POPULAR = ["esp32s3", "uno", "hcsr04"];
+const POPULAR = ["esp32s3", "uno", "hcsr04", "sg90", "oled", "relay", "l298n", "dht22", "nema17"];
 const NEW_ARRIVALS = ["esp32s3", "oled", "a4988", "mg996r", "dht22", "led", "l298n", "mpu6050", "pico", "to220", "leadscrew", "relay", "batt9v", "lcd", "coupler", "dip28", "sg90", "terminal", "seg7", "meter", "to92"];
 const RESTOCK = ["uno", "hcsr04", "nema17", "res1", "esp8266", "cell", "tp4056", "buck", "jumpers", "ecap", "nano", "lm8uu", "breadboard", "iron"];
 
@@ -83,3 +87,10 @@ const PRODUCTS = [
   {id:"buzzer", cat:"modules", name:"Active buzzer, 5 V", price:70, spec:"About 2.5 kHz", tags:"buzzer active 5v beeper", info:"Beeps as soon as it gets 5 V. No tone code needed.", with:["to92","nano"]},
   {id:"seg7", cat:"modules", name:"7-segment display, 1 digit", price:60, spec:"Red, common cathode", tags:"7 segment display seven digit red", info:"Shows one number. Use a resistor on each segment.", with:["res1","nano"]}
 ];
+
+/* Texts behind the footer links. DRAFTS: read them and change them to your real rules before the shop opens. */
+const POLICIES = {
+  privacy: ["Privacy Policy", ["Your cart is saved only in your own browser.", "An item list or Excel sheet that you add is read on your device. It is not uploaded to us.", "We see your order only when you send it to us. We use it to prepare and deliver that order."]],
+  returns: ["Return Policy", ["You can return a product within 5 days.", "You get your money back or a replacement.", "Contact us before you send a product back."]],
+  terms: ["Terms and Conditions", ["Prices are in Sri Lankan rupees.", "We confirm the stock, the total and the delivery cost before you pay.", "Items marked as a request are not part of the order until we confirm the price."]]
+};

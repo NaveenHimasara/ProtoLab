@@ -8,7 +8,8 @@ Shop website for ProtoLab. Plain HTML, CSS and JavaScript with no build step: op
 | Products and prices | `PRODUCTS` in `js/data.js` |
 | Category buttons | `CATEGORIES` in `js/data.js` |
 | Most popular, New Arrivals, Restock | `POPULAR`, `NEW_ARRIVALS`, `RESTOCK` in `js/data.js` |
-| Free delivery limit, store map link | `freeDelivery`, `map` in `SHOP` |
+| Free delivery limit, map link, footer hours, social links, card logos | `freeDelivery`, `map`, `days`, `social`, `cards` in `SHOP` |
+| Privacy, return and terms texts | `POLICIES` in `js/data.js` |
 | Excel template customers download | `protolab-item-list.xlsx` |
 | A 3D picture to a real photo | put the file in `photos/` and add `photo:"photos/name.jpg"` to the product |
 
