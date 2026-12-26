@@ -158,6 +158,19 @@ try:
     def get(path, **h):
         try: r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/{path}", headers={"Origin": O, **h}), timeout=10); return r.status, r.read(), r.headers
         except urllib.error.HTTPError as e: return e.code, e.read(), e.headers
+    # what customers search: counted, without a name
+    open(f"{tmp}/public/shop.json.gz", "wb").write(gzip.compress(json.dumps({"categories": [], "items": [{"id": "sg90", "name": "SG90", "price": 1, "stock": 1}]}).encode(), mtime=7))
+    look = lambda l, ip="9.9.9.1", **k: call("seen", {"list": l}, ip=ip, **k)[0]
+    count = lambda: {(r[0], r[1], r[2]): r[3] for r in sqlite3.connect(f"{tmp}/data/accounts.db").execute("SELECT kind, text, item, n FROM demand")}
+    ok("searches are counted", look([{"kind": "item", "item": "sg90", "text": ""}, {"kind": "none", "text": "  GC9A01   Round Display ", "item": ""}, {"kind": "none", "text": "gc9a01 round display"}]) == 200 and look([{"kind": "item", "item": "sg90"}, {"kind": "view", "item": "sg90"}, {"kind": "word", "text": "sensor"}], "9.9.9.2") == 200
+       and count() == {("item", "", "sg90"): 2, ("view", "", "sg90"): 1, ("none", "gc9a01 round display", ""): 1, ("word", "sensor", ""): 1})
+    was = count()
+    ok("no emails, phone numbers, unknown items or nonsense", look([{"kind": "none", "text": t} for t in ("me@example.com", "call 077 123 4567", "+94-77-1234567", "x", "a\u0000b", 5, None)] + [{"kind": "item", "item": "nothing"}, {"kind": "item", "item": ["sg90"]}, {"kind": "bad", "text": "abc"}, 7, None]) == 200 and count() == was)
+    ok("a wrong list or a page from elsewhere", look("abc") == 400 and look([{}] * 61) == 400 and look([], origin="https://evil.test") == 403)
+    ok("long words are cut", look([{"kind": "none", "text": "ab " * 60}]) == 200 and max(len(k[1]) for k in count()) <= 60)
+    ok("too many from one place", [look([], "9.9.9.3") for _ in range(61)][-1] == 429 and look([]) == 200)
+    ok("the counts name nobody", [r[1] for r in sqlite3.connect(f"{tmp}/data/accounts.db").execute("PRAGMA table_info(demand)")] == ["day", "kind", "text", "item", "n"])
+    os.remove(f"{tmp}/public/shop.json.gz")
     ok("no product file yet: a clean 404", get("shop")[0] == 404)
     open(f"{tmp}/public/shop.json.gz", "wb").write(gzip.compress(b'{"items":[1]}', mtime=0))
     s, b, h = get("shop"); s2, b2, h2 = get("protolab/shop", **{"Accept-Encoding": "gzip"})

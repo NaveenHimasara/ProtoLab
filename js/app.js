@@ -188,15 +188,15 @@ for (const id of ["q", "bomText"]) $(id).addEventListener("paste", e => {
   const t = e.clipboardData.getData("text"); if (!/[\r\n\t]/.test(t.trim())) return;
   e.preventDefault(); const el = $(id); el.setRangeText(oneLine(t), el.selectionStart, el.selectionEnd, "end"); el.dispatchEvent(new Event("input"));
 });
-const split = t => t.split(/[,;\n]/).map(s => s.trim()).filter(Boolean).map(parse);
+const parts = t => (matcher ||= makeMatcher(PRODUCTS)).parts(t);      // "LiPo + Boost Module" is two items
+const split = t => t.split(/[,;\n]/).map(s => s.trim()).filter(Boolean).flatMap(parts).map(parse);
 
 /* The list of the customer. pick: a product id, "ask" (ask the shop for a price), or null while the customer has to choose. want: the quantity they wrote. */
-let bom = [], matcher = null, cutOff = 0, more = {open: false, text: "", said: ""};      // more: the "Add more components" part of the window
+let bom = [], matcher = null, cutOff = 0;
 const MOST = 300, KINDS = {
   exact: ["Exact match", "These are the items you wrote."],
   maybe: ["Not sure, please check", "Choose the right one for each line."],
-  none: ["Not in our shop", "We check if we can get these and tell you the price."],
-  added: ["Added by you", "Items you added to the list here."]
+  none: ["Not in our shop", "We check if we can get these and tell you the price. You see the answer in My Account."]
 };
 function lookUp({line, q, alt}) {
   matcher ||= makeMatcher(PRODUCTS); let r = matcher(line);
@@ -218,20 +218,22 @@ function putLine(l) {
   choose(b, b.pick); bom.push(b); return b;
 }
 function match(list) {
+  list = list.flatMap(l => { const p = parts(l.line); return p.length > 1 ? p.map(parse).map(o => ({...o, q: o.q || l.q})) : l; });
   if (!list.length) return toast("We found no items in this list", 5000);
   goHome(); bom = []; cutOff = Math.max(0, list.length - MOST);
-  list.slice(0, MOST).forEach(putLine); more = {open: false, text: "", said: ""};
+  list.slice(0, MOST).forEach(putLine);
   if (!bom.length) return toast("We found no items in this list", 5000);
+  for (const b of bom) b.kind === "exact" ? note("item", "", b.pick) : note(b.kind === "none" ? "none" : "word", b.line);
   drawBom(); $("bomBox").showModal(); $("bomBox").scrollTop = 0; $("hr").focus({preventScroll: true});
 }
 const sold = b => chosen1(b) && !isOut(chosen1(b));      // a request has no price yet
 const bomSum = () => bom.reduce((s, b) => s + (sold(b) ? chosen1(b).price * b.q : 0), 0);
 const lineNote = b => { const p = chosen1(b); return !p ? "" : isOut(p) ? `<small class="bad">Out of stock. We add it as a request.</small>` : b.q > most(p.id) ? `<small class="bad">Only ${most(p.id)} in stock</small>` : packOf(p) && b.q !== b.want ? `<small>You wrote ${b.want}. One pack has ${packOf(p)} pieces.</small>` : ""; };
-const lineSum = b => sold(b) ? rs(chosen1(b).price * b.q) : b.pick ? "Request" : "";
+const lineSum = b => sold(b) ? rs(chosen1(b).price * b.q) : b.pick ? "<small>Price later</small>" : "";
 const newTab = p => `<a href="#p/${p.id}" target="_blank" rel="noopener" title="Opens in a new tab">${esc(p.name)}</a>`;
 function bomRow(b, i) {
   const p = byId[b.ids[0]], tail = `<label class="qf"><span class="vh">Quantity of ${esc(b.line)}</span><input type="number" min="1" max="9999" value="${b.q}" data-bq="${i}"></label><b class="t" id="bt${i}">${lineSum(b)}</b><button class="x" type="button" data-bdel="${i}" aria-label="Remove ${esc(b.line)}">${X}</button>`;
-  if (b.kind === "exact" || b.kind === "added") return `<li id="b${i}">${pic(p)}<div class="n">${newTab(p)}<small>${b.kind === "added" ? esc(p.spec) : `You wrote: ${esc(b.line)}`}</small><span id="bn${i}">${lineNote(b)}</span></div>${tail}</li>`;
+  if (b.kind === "exact") return `<li id="b${i}">${pic(p)}<div class="n">${newTab(p)}<small>You wrote: ${esc(b.line)}</small><span id="bn${i}">${lineNote(b)}</span></div>${tail}</li>`;
   const opt = (v, body) => `<label class="bopt"><input type="radio" name="b${i}" value="${v}" data-bpick="${i}"${b.pick === v ? " checked" : ""}>${body}</label>`, item = o => opt(o.id, `${pic(o)}<span>${newTab(o)}<small>${esc(o.spec)}</small></span><b>${rs(o.price)}</b>`);
   const later = opt("ask", `<span class="no">?</span><span>${b.kind === "maybe" ? "None of these" : "Ask the shop"}<small>${b.kind === "maybe" ? "Ask the shop for it" : "We tell you the price before you pay"}</small></span>`), like = b.ids.map(id => byId[id]).map(item).join("");
   return `<li id="b${i}" class="ask${b.pick ? "" : " todo"}"><div class="n"><small>You wrote</small><b>${esc(b.line)}</b>${b.why ? `<small>${esc(b.why)}</small>` : ""}<span id="bn${i}">${lineNote(b)}</span></div>${tail}<div class="bopts" role="radiogroup" aria-label="${esc(b.line)}">${b.kind === "maybe" ? like + later : later + (like ? `<p>Similar, but not the same:</p>${like}` : "")}</div></li>`;
@@ -241,31 +243,9 @@ function drawBom() {
   $("bomBox").innerHTML = `<div class="rh"><h2 id="hr" tabindex="-1">Check your item list</h2><button class="x" type="button" data-close aria-label="Close the list">${X}</button></div>
   <p class="bsay">${Object.entries(KINDS).filter(([k]) => n(k)).map(([k, [t]]) => `<span class="${k}"><b>${n(k)}</b> ${t.split(",")[0].toLowerCase()}</span>`).join("")}</p>${cutOff ? `<p class="err">We read the first ${MOST} lines. ${plural(cutOff, "line")} at the end ${cutOff === 1 ? "is" : "are"} not in this list.</p>` : ""}
   ${Object.entries(KINDS).filter(([k]) => n(k)).map(([k, [t, x]]) => `<section class="bk ${k}"><h3>${t}<small>${x}</small></h3><ul>${rows.filter(([b]) => b.kind === k).map(([b, i]) => bomRow(b, i)).join("")}</ul></section>`).join("")}
-  <div class="bmore">${more.open ? `<label for="bmoreq">Add more components</label><div class="bmf"><input class="pill" id="bmoreq" value="${esc(more.text)}" placeholder="Type a name, for example SG90 x 2" autocomplete="off" maxlength="300"><button class="pill" type="button" data-bmadd>Add</button></div><div id="bmlist"></div><p id="bmsaid" role="status">${esc(more.said)}</p>` : `<button class="pill" type="button" data-bmopen>+ Add more components</button>`}</div>
-  <div class="rf"><p>Total <b id="bsum"></b><small id="bleft" role="status"></small></p><button class="pill solid" type="button" data-confirmbom>Confirm and order</button></div>`;
-  bomFoot(); if (more.open) moreList();
+  <div class="rf"><p>Total <b id="bsum"></b><small id="bleft" role="status"></small></p><button class="pill" type="button" data-morebom>+ Add more components</button><button class="pill solid" type="button" data-confirmbom>Confirm and order</button></div>`;
+  bomFoot();
 }
-/* what fits the text in "Add more components"; one press adds it */
-function moreList() {
-  const q = parse(more.text).line; $("bmlist").innerHTML = !q || /[,;]/.test(q) ? "" : find(q).slice(0, 5).map(p => `<button type="button" data-bmid="${p.id}">${pic(p)}<span>${esc(p.name)}${isOut(p) ? `<small class="bad">Out of stock</small>` : ""}</span><b>${rs(p.price)}</b></button>`).join("");
-}
-function moreDone(said, row) {
-  more = {open: true, text: "", said}; const y = $("bomBox").scrollTop, h = $("bomBox").scrollHeight; drawBom();
-  $("bmoreq").focus({preventScroll: true}); $("bomBox").scrollTop = y + $("bomBox").scrollHeight - h;
-  if (row && !row.pick) $("b" + bom.indexOf(row)).scrollIntoView({block: "center"});      // it needs a choice first
-}
-function moreAdd(id) {
-  const p = byId[id], n = parse(more.text).q || 1, had = bom.find(b => b.pick === id);
-  if (had) { had.q = isOut(p) ? Math.min(9999, had.q + n) : cap(id, had.q + n); had.want = had.q * (packOf(p) || 1); } else bom.push({line: p.name, want: n, q: isOut(p) ? n : cap(id, n), kind: "added", ids: [id], why: "", pick: id});
-  moreDone(had ? `${p.name} is in your list already. The quantity is ${had.q} now.` : `${p.name} is added.`);
-}
-function moreTyped() {
-  const l = split(more.text); if (!l.length) return $("bmoreq").focus();
-  const rows = l.slice(0, MOST - bom.length).map(putLine).filter(Boolean), open = rows.find(b => !b.pick);
-  moreDone(!rows.length ? "Nothing was added." : open ? "Please choose the right one in the yellow part." : rows.every(b => b.kind === "none") ? "We do not have this one. It is added as a price request." : `${plural(rows.length, "item")} added.`, open);
-}
-$("bomBox").addEventListener("input", e => { if (e.target.id === "bmoreq") { more.text = e.target.value; moreList(); } });
-$("bomBox").addEventListener("keydown", e => { if (e.target.id === "bmoreq" && e.key === "Enter") { e.preventDefault(); moreTyped(); } });
 function bomFoot() {
   const left = bom.filter(b => !b.pick).length, later = bom.filter(b => b.pick && !sold(b)).length;
   $("bsum").textContent = rs(bomSum()); $("bleft").textContent = left ? `${plural(left, "line")} to check first` : later ? `${plural(later, "request")} without a price yet` : "";
@@ -279,19 +259,22 @@ $("bomBox").addEventListener("close", () => {
 $("bomBox").addEventListener("input", e => {
   const i = e.target.dataset.bq; if (i === undefined) return;
   const b = bom[i], n = Math.round(+e.target.value), p = chosen1(b); if (!(n >= 1)) return;
-  b.q = p && !isOut(p) ? cap(p.id, n) : Math.min(9999, n); b.want = b.q * (p && packOf(p) || 1); $("bt" + i).textContent = lineSum(b); $("bn" + i).innerHTML = lineNote(b); bomFoot();
+  b.q = p && !isOut(p) ? cap(p.id, n) : Math.min(9999, n); b.want = b.q * (p && packOf(p) || 1); $("bt" + i).innerHTML = lineSum(b); $("bn" + i).innerHTML = lineNote(b); bomFoot();
 });
 $("bomBox").addEventListener("change", e => {
   const {bq, bpick} = e.target.dataset; if (bq !== undefined) e.target.value = bom[bq].q; if (bpick === undefined) return;
-  const b = bom[bpick]; choose(b, e.target.value); $("bomBox").querySelector(`[data-bq="${bpick}"]`).value = b.q; $("bt" + bpick).textContent = lineSum(b); $("bn" + bpick).innerHTML = lineNote(b); bomFoot();
+  const b = bom[bpick]; choose(b, e.target.value); $("bomBox").querySelector(`[data-bq="${bpick}"]`).value = b.q; $("bt" + bpick).innerHTML = lineSum(b); $("bn" + bpick).innerHTML = lineNote(b); bomFoot();
 });
-function confirmBom() {
+/* more: the list goes into the cart and the shop opens, to add other components there. Otherwise straight to the checkout. */
+function confirmBom(more) {
   const open = bom.findIndex(b => !b.pick);
   if (open >= 0) { $("b" + open).scrollIntoView({block: "center"}); $("b" + open).querySelector("input[type=radio]").focus({preventScroll: true}); return; }
   const items = {}, asks = []; let less = "";
   for (const b of bom) { const p = chosen1(b); if (!p || isOut(p)) asks.push(`${b.q} x ${p ? p.name : b.line}`); else { items[p.id] = (items[p.id] || 0) + b.q; if (items[p.id] > most(p.id)) { items[p.id] = most(p.id); less = p.id; } } }
   $("bomBox").close();      // the list stays until it is really in the cart: the customer can still press Cancel
-  toCart({items, asks}, () => { bom = []; $("result").hidden = true; $("bomText").value = ""; goTo("#checkout"); if (less) toast(onlyText(less), 5000); });
+  toCart({items, asks}, () => { bom = []; $("result").hidden = true; $("bomText").value = "";
+    if (more) { freshHome(); setCart(true, true); toast("Your list is in the cart. Add more components, then press Checkout", 5000); } else goTo("#checkout");
+    if (less) toast(onlyText(less), 5000); });
 }
 $("bomForm").addEventListener("submit", e => {
   e.preventDefault(); const l = split($("bomText").value);
@@ -305,6 +288,22 @@ $("file").addEventListener("change", async () => {
 });
 
 /* ---------- search box ---------- */
+/* The shop wants to know what customers look for. Only the words or the product are counted, never who it was. Each thing once per visit. */
+let seen = [], seenAll = new Set(), seenTimer;
+try { seenAll = new Set(JSON.parse(sessionStorage.getItem("protolab-seen")) || []); } catch {}
+function note(kind, text, item = "") {
+  text = text.toLowerCase().replace(/\s+/g, " ").trim().slice(0, 60); const key = `${kind}|${item || text}`;
+  if (!SHOP.accounts || seenAll.has(key) || !(item || text)) return;
+  seenAll.add(key); seen.push({kind, text: item ? "" : text, item}); try { sessionStorage.setItem("protolab-seen", JSON.stringify([...seenAll])); } catch {}
+  clearTimeout(seenTimer); seenTimer = setTimeout(sendSeen, 3000);
+}
+function sendSeen() {
+  clearTimeout(seenTimer); if (!seen.length) return;
+  fetch(SHOP.accounts + "/seen", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"}, body: JSON.stringify({list: seen.splice(0, 60)})}).then(() => { if (seen.length) seenTimer = setTimeout(sendSeen, 3000); }, () => {});
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) sendSeen(); });
+const noteFind = (q, l) => l.length && (l.length === 1 || (score(l[0], q) === 2 && score(l[1], q) < 2)) ? note("item", "", l[0].id) : note(l.length ? "word" : "none", q);
+
 const closeSugg = () => { $("sugg").hidden = true; };
 $("q").addEventListener("input", () => {
   const q = $("q").value.trim();
@@ -314,9 +313,10 @@ $("q").addEventListener("input", () => {
 });
 $("searchForm").addEventListener("submit", e => {
   e.preventDefault(); const q = $("q").value.trim(); closeSugg(); if (!q) return $("q").focus();
-  if (/[,;]/.test(q) || parse(q).line !== q) match(split(q)); else show({q}, true);
+  if (/[,;]/.test(q) || parse(q).line !== q) match(split(q)); else { noteFind(q, find(q)); show({q}, true); }
   $("q").blur();
 });
+$("sugg").addEventListener("click", e => { const a = e.target.closest("a"); if (a) note("item", "", a.hash.slice(3)); });
 $("searchForm").addEventListener("keydown", e => { if (e.key === "Escape") closeSugg(); });
 document.addEventListener("pointerdown", e => { if (!e.target.closest("#searchForm")) closeSugg(); });
 $("searchForm").addEventListener("focusout", e => { if (e.relatedTarget && !e.relatedTarget.closest("#searchForm")) closeSugg(); });
@@ -351,17 +351,24 @@ function stepQty(items, id, d) {
 }
 const ask = t => { t = t.slice(0, 120); if (t && !cart.asks.includes(t)) cart.asks.push(t); };
 
+/* a request is a text such as "2 x GC9A01 Round Display". One of our own products that is out of stock keeps its picture and link. */
+const asked = a => { const m = a.match(/^(\d{1,4}) x (.+)$/), name = m ? m[2] : a; return {q: m ? +m[1] : 1, name, p: PRODUCTS.find(p => p.name === name)}; };
+const askPic = a => { const {p} = asked(a); return p ? cartPic(p) : `<span class="no">?</span>`; };
+const askName = a => { const {p} = asked(a); return p ? `<a class="nm" href="#p/${p.id}">${esc(a)}</a>` : `<span class="nm">${esc(a)}</span>`; };
+/* the answer of the shop, from the staff office: [colour, text] */
+const askSay = s => ({calling: ["wait", "We asked our supplier. We tell you soon."], can: ["yes", `We can get it${s?.price ? `, ${rs(s.price)} each` : ""}. We call you about it.`], no: ["no", "Sorry, we cannot get this one."], here: ["yes", "It is in our shop now."]}[s?.state] || ["wait", "Request sent. We check if we can get it."]);
 const cartPic = p => pic(p).replace(' loading="lazy"', ' decoding="sync"');
 function drawCart(follow = true) {
   const rows = Object.entries(cart.items), top = $("cart").querySelector(".items")?.scrollTop || 0;
   $("cart").innerHTML = `<div class="dh"><h2 id="hc" tabindex="-1">Cart</h2><button class="x" type="button" data-closecart aria-label="Close cart">${X}</button></div>
   <ul class="items">${rows.map(([id, q]) => { const n = esc(byId[id].name); return `<li data-row="${id}">${cartPic(byId[id])}<a class="nm" href="#p/${id}">${n}</a><button class="x" type="button" data-remove="${id}" aria-label="Remove ${n}">${X}</button>
     <div class="qty"><button type="button" data-q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-q="1" data-id="${id}" aria-label="One more ${n}">+</button></div><b class="lt">${rs(byId[id].price * q)}</b>${lineStock(id, q)}</li>`; }).join("")}
-    ${cart.asks.map((a, i) => `<li><span class="no">?</span><span class="nm">${esc(a)}</span><button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button><small>Request, price to be confirmed</small></li>`).join("")}
+    ${cart.asks.map((a, i) => `<li>${askPic(a)}${askName(a)}<button class="x" type="button" data-unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button><small>Request, price to be confirmed</small></li>`).join("")}
     ${rows.length || cart.asks.length ? "" : `<li class="none">Your cart is empty. Press + on any product to add it here.</li>`}</ul><div class="pay" id="pay"></div>`;
   $("cart").querySelector(".items").scrollTop = top;
   drawPay();
   if (!follow) return;
+  if ($("asks")) drawAsks();
   if (shown === "@checkout" || (shown === "@checkout/details" && (!hasOrder() || tooMany()))) drawCheck(); else if ($("orderForm")) fitDetails();
 }
 function drawPay() {
@@ -483,7 +490,7 @@ function setPage(id) {
   if (!shown) homeY = scrollY; else if (catOf(shown)) catY[shown] = scrollY;
   if (id !== "@account") isNew = false;
   shown = id; closeMenu(); markCats(); $("home").hidden = !!id; $("product").hidden = !id;
-  if (id === "@account") { topic = null; editMe = false; editAddr = null; openOrder = null; drawAccount(); if (me && orders) loadOrders(); } else if (id === "@edit") { setCart(false); drawEdit(); } else if (isCheckout()) { setCart(false); drawCheckout(); } else if (id === "@wait") drawWait(); else if (catOf(id)) drawCat(catOf(id)); else if (id) drawProduct(id); else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
+  if (id === "@account") { topic = null; editMe = false; editAddr = null; openOrder = null; drawAccount(); if (me && orders) loadOrders(); } else if (id === "@edit") { setCart(false); drawEdit(); } else if (isCheckout()) { setCart(false); drawCheckout(); } else if (id === "@wait") drawWait(); else if (catOf(id)) drawCat(catOf(id)); else if (id) { drawProduct(id); note("view", "", id); } else { $("product").innerHTML = ""; $("popular").dispatchEvent(new Event("scroll")); drawHearts(); }
   document.title = id === "@account" ? "My Account | ProtoLab" : id === "@edit" ? "Edit order | ProtoLab" : isCheckout() ? "Checkout | ProtoLab" : id === "@wait" ? title : catOf(id) ? `${catOf(id).name} | ProtoLab` : id ? `${byId[id].full} | ProtoLab` : title;
   return true;
 }
@@ -622,6 +629,7 @@ function drawMine() {
   <ul class="state">${step(true, "Registered", me.since ? `Since ${day(me.since)}` : "Your account is active")}${step(!!me.phone, "Phone number", me.phone ? "Saved" : "Not added yet")}${step(addrs().length > 0, "Delivery address", addrs().length ? "Saved" : "Not added yet")}</ul>
   <div class="topics">${Object.entries(TOPICS).map(([k, [t, icon]]) => `<section class="topic"><h2><button type="button" data-topic="${k}" aria-expanded="false" aria-controls="tb-${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${t}<small id="ts-${k}"></small></span><svg class="chev" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6 6 6-6"/></svg></button></h2><div class="tb" id="tb-${k}" hidden></div></section>`).join("")}</div>
   <section class="always" id="now" aria-labelledby="hn" hidden><h2 id="hn">Current orders</h2><div id="onow" class="hist"></div></section>
+  <section class="always" id="asks" aria-labelledby="hq" hidden><h2 id="hq">Your requests</h2><div id="aslist"></div></section>
   <section class="always" id="orders" aria-labelledby="ho"><h2 id="ho">Order history</h2><div id="olist"></div></section>
   <section class="always" aria-labelledby="hf"><h2 id="hf">Your favourites</h2><div class="grid" id="favgrid"></div></section>
   <details class="bye"><summary>Delete my account</summary><p>This removes your details, addresses, order history, cart and favourites from our server. It cannot be undone.</p><p class="err" id="err3" role="alert" hidden></p><form id="delForm">${me.password ? passField("delpass", "Your password", "current-password") : ""}<button class="pill danger" type="submit">Delete my account</button></form></details></div>`;
@@ -648,7 +656,16 @@ const BODY = {
   password: () => `<p class="sub">${me.password ? "Your other devices will be signed out." : "You sign in with Google. A password lets you use your email too."}</p><p class="err" id="err2" role="alert" hidden></p>
     <form id="passForm" class="slim"><input type="email" value="${esc(me.email)}" autocomplete="username" hidden>${me.password ? passField("old", "Password now", "current-password") : ""}${passField("password", "New password, 8 characters or more", "new-password")}<div class="btns"><button class="pill solid" type="submit">Save password</button></div></form>`
 };
-const drawOrders = () => { const open = (orders || []).filter(isOpen), old = (orders || []).filter(o => !isOpen(o)); $("now").hidden = !open.length; $("onow").innerHTML = open.map(orderRow).join(""); $("olist").innerHTML = ordersError ? `<p class="err">${esc(ordersError)}</p><button class="pill" type="button" data-again>Try again</button>` : !orders ? `<p class="sub">Loading your orders...</p>`
+/* what the customer asked for: still in the cart, or sent with an order in the last 90 days */
+function drawAsks() {
+  const sent = (orders || []).filter(o => o.status !== "cancelled" && Date.now() / 1000 - o.date < 90 * 86400).flatMap(o => o.asks.map(a => ({a, s: o.steps?.asks?.[a], no: o.no, date: o.date})));
+  const row = (a, [c, t], small, more = "") => `<li>${askPic(a)}<div class="nn">${askName(a)}<small>${small}</small></div><p class="as ${c}">${t}</p>${more}</li>`;
+  $("asks").hidden = !sent.length && !cart.asks.length;
+  $("aslist").innerHTML = `<ul class="ol asks">${cart.asks.map(a => row(a, ["wait", "In your cart, not sent yet."], "Place the order to send it to us", `<a class="pill" href="#checkout">Checkout</a>`)).join("")}${sent.map(({a, s, no, date}) => {
+    const p = byId[s?.item] || asked(a).p, back = p && !isOut(p) && p.stock !== undefined; return row(a, back ? ["yes", `It is in our shop now, ${rs(p.price)}.`] : askSay(s), `Order ${no} · ${day(date)}`, back ? `<button class="pill solid" type="button" data-add="${p.id}">Add to cart</button>` : "");
+  }).join("")}</ul>`;
+}
+const drawOrders = () => { const open = (orders || []).filter(isOpen), old = (orders || []).filter(o => !isOpen(o)); drawAsks(); $("now").hidden = !open.length; $("onow").innerHTML = open.map(orderRow).join(""); $("olist").innerHTML = ordersError ? `<p class="err">${esc(ordersError)}</p><button class="pill" type="button" data-again>Try again</button>` : !orders ? `<p class="sub">Loading your orders...</p>`
   : old.length ? `<div class="hist">${old.map(orderRow).join("")}</div>` : `<p class="sub">${open.length ? "Your order comes here when it is finished." : "You have no orders yet. When you place an order, it is kept here."}</p>`; };
 
 /* an order that is not finished stays in "Current orders", with the steps the shop has done. The staff office changes the status. */
@@ -658,17 +675,17 @@ const LAST = {courier: "Given to the courier", ride: "Picked up by the rider"}; 
 function track(o) {
   const at = LEVEL[o.status], done = o.steps || {}, bank = bankRows().filter(x => x[1]);
   const list = [["Order placed", o.date], ["Payment confirmed", done.paid], [o.way === "pickup" ? "Ready to collect" : "Package packed", done.packed], ...(LAST[o.way] ? [[LAST[o.way]]] : [])];
-  const say = at === 0 ? ["Waiting for your payment", `We check your order and call you first. Then pay by bank transfer and write the order number ${o.no} with it.`]
+  const say = at === 0 && !o.items.length ? ["We check your requests", "We call you with the price first. You do not pay anything now."] : at === 0 ? ["Waiting for your payment", `We check your order and call you first. Then pay by bank transfer and write the order number ${o.no} with it.`]
     : at === 1 ? ["Your payment is confirmed", "We are packing your order now."]
     : o.way === "pickup" ? ["Your package is ready", `You can collect it from ${SHOP.address ? esc(SHOP.address) : "our shop"}.`]
     : o.way === "ride" ? ["Your package is packed", "It is waiting for the PickMe or Uber rider."] : ["Your package is packed", "It is waiting for the courier. You get the tracking number here."];
   return `<div class="trk"><ol>${list.map(([t, d], i) => `<li class="${i <= at ? "good" : i === at + 1 ? "wait" : ""}"${i === at + 1 ? ` aria-current="step"` : ""}><i>${i <= at ? TICK : i + 1}</i><span><b>${t}</b><small>${i <= at && d ? day(d) : i === at + 1 ? "Waiting" : ""}</small></span></li>`).join("")}</ol>
-  <p class="ok"><b>${say[0]}.</b> ${say[1]}</p>${at === 0 && bank.length ? `<dl class="sums">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}</div>`;
+  <p class="ok"><b>${say[0]}.</b> ${say[1]}</p>${at === 0 && bank.length && o.items.length ? `<dl class="sums">${bank.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}</div>`;
 }
 
 /* order history. The pictures of one order are shown together, like a group of photos in WhatsApp: at most 4, then +N */
 const thing = i => byId[i.id] ? pic(byId[i.id]) : `<span class="no">?</span>`;
-const mosaic = o => { const l = [...o.items.map(thing), ...o.asks.map(() => `<span class="no">?</span>`)], n = l.length; return `<span class="mos m${Math.min(4, n)}" aria-hidden="true">${l.slice(0, 4).map((p, i) => `<i>${p}${i === 3 && n > 4 ? `<b>+${n - 3}</b>` : ""}</i>`).join("")}</span>`; };
+const mosaic = o => { const l = [...o.items.map(thing), ...o.asks.map(askPic)], n = l.length; return `<span class="mos m${Math.min(4, n)}" aria-hidden="true">${l.slice(0, 4).map((p, i) => `<i>${p}${i === 3 && n > 4 ? `<b>+${n - 3}</b>` : ""}</i>`).join("")}</span>`; };
 const STATUS = {test: "Test order", new: "Received", confirmed: "Confirmed", paid: "Paid", sent: "Sent", done: "Done", cancelled: "Cancelled"};
 const statusOf = o => o.status === "sent" ? {courier: "Sent by courier", ride: "Picked up by the rider", pickup: "Collected"}[o.way] || "Sent" : STATUS[o.status] || esc(o.status);
 const parcel = o => o.status === "sent" && o.steps?.track ? `<small>${o.way === "ride" ? "Rider or vehicle" : "Tracking number"}: <b>${esc(o.steps.track)}</b>${o.steps.by ? ` (${esc(o.steps.by)})` : ""}</small>` : "";
@@ -679,7 +696,7 @@ function orderRow(o) {
 const orderTotal = o => o.items.length ? rs(o.total) : "To be confirmed";
 function orderBody(o) {
   const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`, w = WAYS[o.way] || ["Courier"];
-  return `<div class="ob"><ul class="ol old">${o.items.map(i => `<li>${thing(i)}<div class="nn">${byId[i.id] ? `<a class="nm" href="#p/${i.id}">${esc(i.name)}</a>` : `<span class="nm">${esc(i.name)}</span>`}<small>${i.q} × ${rs(i.price)}</small></div><b class="lt">${rs(i.price * i.q)}</b></li>`).join("")}${o.asks.map(a => `<li><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div></li>`).join("")}</ul>
+  return `<div class="ob"><ul class="ol old">${o.items.map(i => `<li>${thing(i)}<div class="nn">${byId[i.id] ? `<a class="nm" href="#p/${i.id}">${esc(i.name)}</a>` : `<span class="nm">${esc(i.name)}</span>`}<small>${i.q} × ${rs(i.price)}</small></div><b class="lt">${rs(i.price * i.q)}</b></li>`).join("")}${o.asks.map(a => `<li>${askPic(a)}<div class="nn">${askName(a)}<small>${askSay(o.steps?.asks?.[a])[1]}</small></div></li>`).join("")}</ul>
   <dl class="sums">${row("Components price", rs(o.items.reduce((s, i) => s + i.price * i.q, 0)))}${row(o.way === "courier" ? "Courier fee" : w[0], o.way === "courier" ? (!o.items.length ? "To be confirmed" : o.fee ? rs(o.fee) : "Free") : o.way === "ride" ? "Pay the driver" : "Free")}<div class="all"><dt>Total price</dt><dd>${orderTotal(o)}</dd></div></dl>
   <dl class="sums">${row("Ordered on", day(o.date, true))}${row("Name", esc(o.name))}${row("Phone number", esc(o.phone))}${o.way === "pickup" ? "" : row("Address", esc(o.address))}${row("Payment", "Bank transfer")}${row("Package", w[0])}</dl>
   ${isOpen(o) ? `<p class="note">Do you want to change something? Call us on <a href="${$("tel").href}">${esc(SHOP.phone)}</a>.</p></div>` : `<div class="btns"><button class="pill solid" type="button" data-reorder="${o.no}">Reorder</button><button class="pill" type="button" data-editorder="${o.no}">Edit order</button></div><p class="note">Reorder buys the same things again. Edit order makes a new order that you can change first. This order stays as it is.</p></div>`}`;
@@ -863,7 +880,7 @@ function drawCheckout() {
 const lines = (items, asks, k = "") => `${Object.entries(items).map(([id, q]) => { const p = byId[id]; if (!p) return ""; const n = esc(p.name); return `<li>${cartPic(p)}<div class="nn"><a class="nm" href="#p/${id}">${n}</a><small>${rs(p.price)} each</small>${lineStock(id, q)}</div>
     <div class="qty"><button type="button" data-${k}q="-1" data-id="${id}" aria-label="One less ${n}">−</button><input type="number" min="1" max="9999" value="${q}" data-${k}cq="${id}" aria-label="Quantity of ${n}"><button type="button" data-${k}q="1" data-id="${id}" aria-label="One more ${n}">+</button></div>
     <b class="lt">${rs(p.price * q)}</b><button class="x" type="button" data-${k}remove="${id}" aria-label="Remove ${n}">${X}</button></li>`; }).join("")}
-    ${asks.map((a, i) => `<li class="req"><span class="no">?</span><div class="nn"><span class="nm">${esc(a)}</span><small>Request, price to be confirmed</small></div><button class="x" type="button" data-${k}unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}`;
+    ${asks.map((a, i) => `<li class="req">${askPic(a)}<div class="nn">${askName(a)}<small>Request, price to be confirmed</small></div><button class="x" type="button" data-${k}unask="${i}" aria-label="Remove request ${esc(a)}">${X}</button></li>`).join("")}`;
 function drawCheck() {
   if (!hasOrder()) { $("product").innerHTML = `${crumbs("Checkout")}<div class="co"><section class="card"><h1 id="pn" tabindex="-1">Your cart is empty</h1><p class="sub">Add some components first, then come back to check out.</p><a class="pill solid" href="#top" data-home>Go to the shop</a></section></div>`; return; }
   $("product").innerHTML = `${crumbs("Checkout")}<div class="co">${steps(0)}<section class="card"><h1 id="pn" tabindex="-1">Check your order</h1><p class="sub">${plural(Object.keys(cart.items).length + cart.asks.length, "item")} in your cart. You can still change them here.</p>
@@ -950,13 +967,11 @@ document.addEventListener("click", async e => {
   else if (d.addmany) { const n = +$("pq").value, all = add(d.addmany, n); save(); toast(all ? `${n} × ${byId[d.addmany].name} added to cart` : onlyText(d.addmany), cartOpen() && all ? 0 : 2400); if (cartOpen() && cart.items[d.addmany]) flash(d.addmany); }
   else if (d.add) { const all = add(d.add); save(); closeQuick(); toast(all ? byId[d.add].name + " added to cart" : onlyText(d.add), cartOpen() && all ? 0 : 2400); if (cartOpen() && cart.items[d.add]) flash(d.add); }
   else if (d.tab) show({tab: d.tab});
-  else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your order"); }
+  else if ("ask" in d) { ask(d.ask); save(); toast("Request added to your cart. Place the order to send it to us", 5000); }
   else if (d.bdel) { const y = $("bomBox").scrollTop; bom.splice(+d.bdel, 1); if (bom.length) { drawBom(); $("hr").focus({preventScroll: true}); $("bomBox").scrollTop = y; } else $("bomBox").close(); }
   else if ("closebom" in d) { bom = []; $("result").hidden = true; $("bomText").focus({preventScroll: true}); }
   else if ("openbom" in d) { drawBom(); $("bomBox").showModal(); }
-  else if ("bmopen" in d) { more.open = true; const y = $("bomBox").scrollTop; drawBom(); $("bomBox").scrollTop = y; $("bmoreq").focus(); $("bmoreq").scrollIntoView({block: "center"}); }
-  else if ("bmadd" in d) moreTyped();
-  else if (d.bmid) moreAdd(d.bmid);
+  else if ("morebom" in d) confirmBom(true);
   else if ("confirmbom" in d) confirmBom();
   else if (d.q) {
     const box = el.closest("#cart") || $("product");
@@ -1004,7 +1019,7 @@ function shopChanged(d, known) {
   gone.forEach(id => delete cart.items[id]); favs = new Set([...favs].filter(id => byId[id]));
   if (edit) { for (const id in edit.items) if (!byId[id]) delete edit.items[id]; keepEdit(); }
   if (gone.length) toast(`${gone.map(id => names[id]).join(", ")} ${gone.length === 1 ? "is" : "are"} not in the shop any more`, 6000);
-  matcher = null; if (bom.length) { bom = bom.map(b => ({...b, ids: b.ids.filter(id => byId[id])})).map(b => (b.kind !== "none" && !b.ids.length) || (b.pick && b.pick !== "ask" && !byId[b.pick]) ? {...b, kind: "none", pick: "ask", why: ""} : b); if ($("bomBox").open) { const y = $("bomBox").scrollTop, typing = document.activeElement?.id === "bmoreq"; drawBom(); if (typing) $("bmoreq").focus({preventScroll: true}); $("bomBox").scrollTop = y; } }
+  matcher = null; if (bom.length) { bom = bom.map(b => ({...b, ids: b.ids.filter(id => byId[id])})).map(b => (b.kind !== "none" && !b.ids.length) || (b.pick && b.pick !== "ask" && !byId[b.pick]) ? {...b, kind: "none", pick: "ask", why: ""} : b); if ($("bomBox").open) { const y = $("bomBox").scrollTop; drawBom(); $("bomBox").scrollTop = y; } }
   drawInfo(); drawCats(); drawPopular(); drawGrid(); storeCart(); drawCart(false); storeFavs();
   const want = inHash();
   if (want !== shown) return route();

@@ -13,4 +13,9 @@ const T = {
 };
 let good = 0, bad = 0;
 for (const kind in T) for (const id in T[kind]) for (const text of T[kind][id]) { const r = find(text); r.kind === kind && (!id || r.ids.includes(id)) ? good++ : (bad++, console.log("FAIL", kind, id, "|", text, "->", r.kind, r.ids.join(","), r.why)); }
+// lines a customer pasted from a message
+const near1 = (text, no) => { const r = find(text); r.kind === "none" && r.ids.length && !r.ids.includes(no) ? good++ : (bad++, console.log("FAIL similar |", text, "->", r.kind, r.ids.join())); };
+near1("GC9A01 Round Display", "relay"); near1("3.7V LiPo", "relay"); if (find("3.7V LiPo").ids[0] !== "cell") { bad++; console.log("FAIL 3.7V LiPo is not near the lithium cell", find("3.7V LiPo").ids); }
+for (const [text, no] of [["TTP223 Touch Sensor", "relay"], ["MAX98357A", "relay"], ["5V Boost Module", "relay"]]) { const r = find(text); r.kind === "none" && !r.ids.includes(no) ? good++ : (bad++, console.log("FAIL none |", text, "->", r.kind, r.ids.join())); }
+for (const [text, n] of [["3.7V LiPo + 5V Boost Module", 2], ["SG90 + HC-SR04 + relay", 3], ["3.3V + 5V power supply", 1], ["DHT22 temperature and humidity sensor", 1], ["SG90 and HC-SR04", 2], ["2 SG90 & 1 DHT22", 2], ["LED + resistor", 2], ["C++ book", 1], ["10k resistor", 1], ["temperature and pressure sensor", 1]]) { const l = find.parts(text); l.length === n ? good++ : (bad++, console.log("FAIL parts |", text, "->", l)); }
 console.log(`${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);
