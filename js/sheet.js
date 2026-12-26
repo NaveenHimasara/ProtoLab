@@ -1,4 +1,4 @@
-/* Reads an item list from .xlsx, .csv or .txt inside the browser. Nothing is uploaded.
+/* Reads an item list from .xlsx, .csv or .txt inside the browser. The file is not uploaded.
    readSheet(file) gives [{line, q, alt}] (alt: the description column, q: null when no quantity is given), or throws an Error with a message for the customer. */
 const readSheet = (() => {
 /* .xlsx is a zip: find the files through its central directory */

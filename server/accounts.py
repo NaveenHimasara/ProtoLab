@@ -75,6 +75,16 @@ def upgrade(db):
         except BaseException:
             db.execute("ROLLBACK")
             raise
+    # Version 4: what customers search and open, counted per day. Never who it was.
+    if db.execute("PRAGMA user_version").fetchone()[0] < 4:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("CREATE TABLE demand(day TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, item TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, kind, text, item)) WITHOUT ROWID")
+            db.execute("PRAGMA user_version=4")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
 
 class Problem(Exception):
@@ -498,6 +508,37 @@ def list_orders(db, d, ip, u):
     return {"orders": [order_of(r) for r in db.execute("SELECT * FROM orders WHERE user=? ORDER BY created DESC, rowid DESC LIMIT 100", (u["id"],))]}
 
 
+def seen(db, d, ip, _):
+    """item: a product that was searched, view: a product page that was opened, word: a search with many answers, none: a search we have nothing for."""
+    limit("se" + ip, 60, 3600)
+    limit("se", 5000, 86400)
+    rows, shop, day = d.get("list"), on_sale() or {}, time.strftime("%Y-%m-%d")
+    if not isinstance(rows, list) or len(rows) > 60:
+        raise Problem("Something is wrong with the list.")
+    keep = set()
+    for r in rows:
+        kind, item, words = (r.get("kind"), r.get("item"), r.get("text")) if isinstance(r, dict) else (None, None, None)
+        if kind in ("item", "view") and isinstance(item, str) and item in shop:
+            keep.add((kind, "", item))
+        elif kind in ("word", "none") and isinstance(words, str):
+            words = " ".join(words.lower().split())[:60]
+            # an email or a phone number is not something we sell
+            if len(words) > 1 and words.isprintable() and "@" not in words and not re.search(r"(?:\d[\s()+-]*){7}", words):
+                keep.add((kind, words, ""))
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        full = db.execute("SELECT COUNT(*) FROM demand WHERE day=?", (day,)).fetchone()[0] >= 2000
+        for k in keep:
+            if not db.execute("UPDATE demand SET n=n+1 WHERE day=? AND kind=? AND text=? AND item=?", (day, *k)).rowcount and not full:
+                db.execute("INSERT INTO demand VALUES(?,?,?,?,1)", (day, *k))
+        db.execute("DELETE FROM demand WHERE day<?", (time.strftime("%Y-%m-%d", time.localtime(time.time() - 400 * 86400)),))
+        db.execute("COMMIT")
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    return {"ok": True}
+
+
 def change_password(db, d, ip, u):
     limit(f"pw{u['id']}", 8, 900)
     if u["pass"] and not check_password(str(d.get("old", ""))[:200], u["pass"]):
@@ -520,7 +561,7 @@ def delete_account(db, d, ip, u):
     return {"ok": True}
 
 
-OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset, "guest-order": guest_order}
+OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset, "guest-order": guest_order, "seen": seen}
 SIGNED_IN = {"sync": sync, "details": save_details, "address": save_address, "address-main": main_address, "address-remove": remove_address,
              "order": place_order, "orders": list_orders, "password": change_password, "logout": logout, "delete": delete_account}
 
