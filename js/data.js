@@ -17,14 +17,14 @@ const SHOP = {
   preview: true   // true shows the "sample prices" notice. Set false when prices are real.
 };
 
-/* What the front page shows, by product id. Items added to the ERP later come first in New Arrivals by themselves. */
+/* What the front page shows, by product id. Items added to the ERP later come first in New Arrivals by themselves.
+   Restock is made from the ERP: items that were out of stock and have stock again. */
 const POPULAR = ["esp32s3", "uno", "hcsr04", "sg90", "oled", "relay", "l298n", "dht22", "nema17"];
 const NEW_ARRIVALS = ["esp32s3", "oled", "a4988", "mg996r", "dht22", "led", "l298n", "mpu6050", "pico", "to220", "leadscrew", "relay", "batt9v", "lcd", "coupler", "dip28", "sg90", "terminal", "seg7", "meter", "to92"];
-const RESTOCK = ["uno", "hcsr04", "nema17", "res1", "esp8266", "cell", "tp4056", "buck", "jumpers", "ecap", "nano", "lm8uu", "breadboard", "iron"];
 
 /* Texts behind the footer links. DRAFTS: read them and change them to your real rules before the shop opens. */
 const POLICIES = {
-  privacy: ["Privacy Policy", ["Without an account, your cart and favourites are saved only in your own browser.", "With an account, we keep your name, email, phone, addresses, cart, favourites and order history on our own server. Your password is stored only in a scrambled form that we cannot read.", "You can delete your account at any time on the My Account page. Safety copies are removed after 14 days.", "An item list or Excel sheet that you add is read on your device. It is not uploaded to us.", "We use your order only to prepare and deliver it."]],
+  privacy: ["Privacy Policy", ["Without an account, your cart and favourites are saved only in your own browser.", "With an account, we keep your name, email, phone, addresses, cart, favourites and order history on our own server. Your password is stored only in a scrambled form that we cannot read.", "You can delete your account at any time on the My Account page. Safety copies are removed after 14 days.", "An item list or Excel sheet that you add is read on your device. It is not uploaded to us.", "When you order without an account, we keep the name, phone number and address of that order.", "We use your order only to prepare and deliver it."]],
   returns: ["Return Policy", ["You can return a product within 5 days.", "You get your money back or a replacement.", "Contact us before you send a product back."]],
   terms: ["Terms and Conditions", ["Prices are in Sri Lankan rupees.", "We confirm the stock, the total and the delivery cost before you pay.", "Items marked as a request are not part of the order until we confirm the price."]]
 };

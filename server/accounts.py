@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users ON DELETE
 CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
   address TEXT NOT NULL, city TEXT NOT NULL DEFAULT '', postal TEXT NOT NULL DEFAULT '', main INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS addresses_user ON addresses(user);
-CREATE TABLE IF NOT EXISTS orders(no TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS orders(no TEXT PRIMARY KEY, user INTEGER REFERENCES users ON DELETE CASCADE,
   created INTEGER NOT NULL, total REAL NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS orders_user ON orders(user, created);
 """
@@ -47,6 +47,20 @@ def upgrade(db):
             db.execute("ALTER TABLE users ADD COLUMN updated INTEGER NOT NULL DEFAULT 0")
             db.execute("INSERT INTO addresses(user,address,city,main) SELECT id,address,city,1 FROM users WHERE address<>'' OR city<>''")
             db.execute("PRAGMA user_version=1")
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
+    # Version 2: an order can come from somebody without an account (user is empty)
+    if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            db.execute("CREATE TABLE orders2(no TEXT PRIMARY KEY, user INTEGER REFERENCES users ON DELETE CASCADE, created INTEGER NOT NULL, total REAL NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)")
+            db.execute("INSERT INTO orders2 SELECT no,user,created,total,status,body FROM orders ORDER BY rowid")
+            db.execute("DROP TABLE orders")
+            db.execute("ALTER TABLE orders2 RENAME TO orders")
+            db.execute("CREATE INDEX orders_user ON orders(user, created)")
+            db.execute("PRAGMA user_version=2")
             db.execute("COMMIT")
         except BaseException:
             db.execute("ROLLBACK")
@@ -386,30 +400,71 @@ def money(v):
     return round(v, 2)
 
 
+products, products_at = {}, 0
+
+
+def on_sale():
+    """What the ERP sells now: id -> item. None when no ERP is connected."""
+    global products, products_at
+    if not SHOP:
+        return None
+    try:
+        path = os.path.join(SHOP, "shop.json.gz")
+        at = os.stat(path).st_mtime_ns
+        if at != products_at:
+            with gzip.open(path) as f:
+                products = {i["id"]: i for i in json.load(f)["items"]}
+            products_at = at
+    except (OSError, ValueError, KeyError) as e:
+        print("products:", type(e).__name__, file=sys.stderr, flush=True)
+        raise Problem("We cannot check the stock right now. Please try again in a minute.", 503)
+    return products
+
+
+def guest_order(db, d, ip, u):
+    limit(f"go{ip}", 10, 3600)
+    limit("go", 200, 86400)
+    return place_order(db, d, ip, None)
+
+
 def place_order(db, d, ip, u):
-    """Keeps the order in the customer's history. The prices come from the browser: check them before an order counts as real."""
+    """Keeps the order for the shop (the ERP reads it here) and for the customer's history. Prices, names and stock are the ones of the ERP."""
     items, asks, no = d.get("items"), d.get("asks", []), text(d, "no", 20)
     if not (isinstance(items, list) and isinstance(asks, list) and 0 < len(items) + len(asks) <= 400 and re.fullmatch(r"PL-\d{6}-\d{4}", no) and d.get("way") in WAYS):
         raise Problem("Something is wrong with the order.")
-    limit(f"or{u['id']}", 30, 3600)
-    clean = []
+    if u:
+        limit(f"or{u['id']}", 30, 3600)
+    clean, shop, wanted = [], on_sale(), {}
     for i in items:
         if not isinstance(i, dict) or not isinstance(i.get("id"), str) or not ITEM.fullmatch(i["id"]) or type(i.get("q")) is not int or not 1 <= i["q"] <= 9999:
             raise Problem("Something is wrong with the order.")
-        clean.append({"id": i["id"], "name": text(i, "name", 120), "price": money(i.get("price")), "q": i["q"]})
+        name, price = text(i, "name", 120), money(i.get("price"))
+        if shop is not None:       # 409: the page reads the products again and shows the order with the new numbers
+            now, wanted[i["id"]] = shop.get(i["id"]), wanted.get(i["id"], 0) + i["q"]
+            if not now:
+                raise Problem(f"{name or 'One item'} is not in the shop any more.", 409)
+            if wanted[i["id"]] > now["stock"]:
+                raise Problem(f"Only {now['stock']} in stock now: {now['name']}." if now["stock"] else f"{now['name']} is out of stock now.", 409)
+            if abs(price - now["price"]) > .004:
+                raise Problem(f"The price of {now['name']} is Rs {now['price']:.2f} now. Please check your order again.", 409)
+            name, price = now["name"], now["price"]
+        clean.append({"id": i["id"], "name": name, "price": price, "q": i["q"]})
     if not all(isinstance(a, str) for a in asks):
         raise Problem("Something is wrong with the order.")
-    fee, name, phone, address = money(d.get("fee", 0)), text(d, "name", 80), text(d, "phone", 30), text(d, "address", 420)
+    fee, name, phone, address = money(d.get("fee", 0)) if d["way"] == "courier" else 0, text(d, "name", 80), text(d, "phone", 30), text(d, "address", 420)
     if not name or not phone or (d["way"] != "pickup" and not address):
         raise Problem("Please add your name, phone number and address.")
     total = round(sum(i["price"] * i["q"] for i in clean) + fee, 2)
     body = json.dumps({"items": clean, "asks": [a[:120] for a in asks], "fee": fee, "way": d["way"], "pay": "bank", "name": name, "phone": phone, "address": address})
-    if db.execute("SELECT COUNT(*) FROM orders WHERE user=?", (u["id"],)).fetchone()[0] >= 1000:
+    if len(re.sub(r"\D", "", phone)) < 9:
+        raise Problem("Please check the phone number.")
+    who = u["id"] if u else None
+    if u and db.execute("SELECT COUNT(*) FROM orders WHERE user=?", (who,)).fetchone()[0] >= 1000:
         raise Problem("Your order history is full. Please contact the shop.")
     for _ in range(20):
-        # the same number from the same customer is the same order sent twice (a slow line): it is kept once
-        db.execute("INSERT INTO orders VALUES(?,?,?,?,'test',?) ON CONFLICT(no) DO UPDATE SET total=excluded.total, body=excluded.body WHERE user=excluded.user AND status='test'", (no, u["id"], int(time.time()), total, body))
-        row = db.execute("SELECT * FROM orders WHERE no=? AND user=?", (no, u["id"])).fetchone()
+        # the same order sent twice (a slow line) is kept once. A number that is in use for anything else is never written over.
+        db.execute("INSERT INTO orders VALUES(?,?,?,?,'new',?) ON CONFLICT(no) DO NOTHING", (no, who, int(time.time()), total, body))
+        row = db.execute("SELECT * FROM orders WHERE no=? AND user IS ? AND body=?", (no, who, body)).fetchone()
         if row:
             return {"order": order_of(row)}
         no = no[:10] + str(1000 + secrets.randbelow(9000))
@@ -446,7 +501,7 @@ def delete_account(db, d, ip, u):
     return {"ok": True}
 
 
-OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset}
+OPEN = {"signup": signup, "login": login, "google": google, "forgot": forgot, "reset": reset, "guest-order": guest_order}
 SIGNED_IN = {"sync": sync, "details": save_details, "address": save_address, "address-main": main_address, "address-remove": remove_address,
              "order": place_order, "orders": list_orders, "password": change_password, "logout": logout, "delete": delete_account}
 

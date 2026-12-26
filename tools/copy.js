@@ -6,7 +6,7 @@ const base = process.argv[2] || fs.readFileSync(path.join(root, "js/data.js"), "
 (async () => {
   const d = await (await fetch(base + "/shop")).json(); if (!d.items.length) throw new Error("no items");
   for (const i of d.items) {
-    delete i.stock; if (!i.picture) continue;
+    delete i.stock; delete i.back; if (!i.picture) continue;
     const file = path.join(root, "img", i.id + ".webp"), sum = b => createHash("sha256").update(b).digest("hex").slice(0, 40);
     if (fs.existsSync(file) && i.picture.startsWith(sum(fs.readFileSync(file)))) i.here = 1;   // this picture is on the site itself, which is faster
   }

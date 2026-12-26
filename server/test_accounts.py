@@ -93,13 +93,27 @@ try:
     b = call("address-remove", {"id": a[1]["id"]}, "tok1")[1]["me"]["addresses"]; ok("removing the main one makes another main", len(b) == 1 and b[0]["main"] == 1)
     ok("bad addresses refused", all(call("address", x, "tok1")[0] in (400, 404) for x in ({"address": " "}, {"address": "x", "postal": "<b>"}, {"address": "x", "id": "1"}, {"address": "x", "id": True}, {"address": ["x"]})))
     ok("at most 10 addresses", [call("address", {"address": f"{i} St"}, "tok2")[0] for i in range(11)] == [200] * 10 + [400])
-    # orders
+    # orders: what the ERP sells
+    import gzip
+    os.makedirs(f"{tmp}/public/pictures"); feed = f"{tmp}/public/shop.json.gz"; seen = [0]
+    def erp(**stock):
+        seen[0] += 1; open(feed, "wb").write(gzip.compress(json.dumps({"items": [{"id": "uno", "name": "Uno", "price": stock.get("price", 1950), "stock": stock.get("uno", 50)}, {"id": "led", "name": "LED", "price": 5.5, "stock": 100}]}).encode(), mtime=0)); os.utime(feed, (1e9 + seen[0], 1e9 + seen[0]))
     R = {"no": "PL-261226-1234", "items": [{"id": "uno", "name": "Uno", "price": 1950, "q": 2}, {"id": "led", "name": "LED", "price": 5.5, "q": 3}], "asks": ["2 x LM317"], "fee": 450, "way": "courier", "name": "Old", "phone": "0711111111", "address": "1 <b> Rd"}
-    s, c, _ = call("order", R, "tok1"); ok("order kept, total worked out here", s == 200 and c["order"]["total"] == 4366.5 and c["order"]["status"] == "test" and c["order"]["no"] == R["no"])
+    ok("no products to check against: no order", call("order", R, "tok1")[0] == 503); erp()
+    s, c, _ = call("order", R, "tok1"); ok("order kept, total worked out here", s == 200 and c["order"]["total"] == 4366.5 and c["order"]["status"] == "new" and c["order"]["no"] == R["no"])
     call("order", R, "tok1"); o = call("orders", {}, "tok1")[1]["orders"]; ok("sent twice is kept once", len(o) == 1 and o[0]["items"][1]["q"] == 3 and o[0]["address"] == "1 <b> Rd")
     s, c, _ = call("order", {**R, "way": "pickup", "address": "", "fee": 0}, TB); ok("a number in use by somebody else gets a new one", s == 200 and c["order"]["no"] != R["no"] and c["order"]["no"].startswith("PL-261226-") and call("orders", {}, "tok1")[1]["orders"] == o)
     ok("nobody sees another customer's orders", len(call("orders", {}, TB)[1]["orders"]) == 1 and call("orders", {}, "tok2")[1]["orders"] == [] and call("orders")[0] == 401 and call("order", R)[0] == 401)
     ok("bad orders refused", all(call("order", {**R, "no": "PL-261226-7777", **x}, "tok1")[0] == 400 for x in ({"items": [], "asks": []}, {"items": [{"id": "uno", "price": -1, "q": 1}]}, {"items": [{"id": "uno", "price": 1, "q": 0}]}, {"items": [{"id": "uno", "price": "1", "q": 1}]}, {"items": ["uno"]}, {"items": [{"id": 5, "price": 1, "q": 1}]}, {"asks": [5]}, {"no": "x"}, {"way": "drone"}, {"address": ""}, {"phone": ""}, {"fee": float("nan")}, {"items": {}})) and len(call("orders", {}, "tok1")[1]["orders"]) == 1)
+    N = {**R, "no": "PL-261226-5555"}
+    ok("a made-up price is refused", call("order", {**N, "items": [{"id": "uno", "name": "Uno", "price": 1, "q": 1}]}, "tok1")[0] == 409)
+    erp(uno=1); s1, c1, _ = call("order", N, "tok1"); ok("not more than the stock, also in two lines", s1 == 409 and "Only 1 in stock" in c1["error"] and call("order", {**N, "items": [{"id": "uno", "name": "", "price": 1950, "q": 1}] * 2}, "tok1")[0] == 409)
+    erp(uno=0); ok("out of stock is refused", "out of stock" in call("order", N, "tok1")[1]["error"]); erp(price=2000); ok("a new price is told to the customer", "2000.00" in call("order", N, "tok1")[1]["error"]); erp()
+    ok("an item that left the shop is refused", call("order", {**N, "items": [{"id": "gone", "name": "Gone", "price": 1, "q": 1}]}, "tok1")[0] == 409)
+    s, c, _ = call("guest-order", {**N, "name": "Guest", "way": "pickup", "address": ""}, ip="50"); ok("an order without an account is kept, no courier fee for pickup", s == 200 and c["order"]["no"] == N["no"] and c["order"]["total"] == 3916.5 and c["order"]["status"] == "new")
+    ok("the guest's order sent twice is kept once", call("guest-order", {**N, "name": "Guest", "way": "pickup", "address": ""}, ip="50")[1]["order"]["no"] == N["no"])
+    s, c, _ = call("guest-order", {**N, "name": "Thief"}, ip="51"); ok("nobody can write over or read it with its number", s == 200 and c["order"]["no"] != N["no"] and c["order"]["name"] == "Thief")
+    ok("guests with a bad phone or too many orders are stopped", call("guest-order", {**N, "phone": "12"}, ip="52")[0] == 400 and [call("guest-order", {**N, "name": f"G{i}"}, ip="53")[0] for i in range(11)] == [200] * 10 + [429])
     # password change
     ok("password change needs the old one", call("password", {"old": "nope", "password": "green-door-12"}, T)[0] == 403)
     s, c, _ = call("password", {"old": P, "password": "green-door-12"}, T); T3 = c["token"]
@@ -132,10 +146,9 @@ try:
     t0 = time.time(); [t.start() for t in th]; [t.join() for t in th]; ok(f"12 customers at the same moment ({time.time() - t0:.1f} s)", got == [200] * 12)
     db = sqlite3.connect(f"{tmp}/data/accounts.db"); dump = "\n".join(db.iterdump()); db.close()
     ok("no password or token readable in the database", not any(x in dump for x in (P, "red-chair", T4, G, k)) and "b@example.com" not in dump)
-    ok("a deleted account leaves no address or order", dump.count('INSERT INTO "orders"') == 1)
+    ok("a deleted account leaves no address or order", "Guest" in dump and "2 Old Rd" not in dump.split("CREATE TABLE")[-1])
     # the products of the shop
-    import gzip
-    pic = "ab" * 20 + ".webp"; os.makedirs(f"{tmp}/public/pictures"); open(f"{tmp}/public/pictures/{pic}", "wb").write(b"RIFFpic"); open(f"{tmp}/secret.webp", "wb").write(b"x")
+    os.remove(feed); pic = "ab" * 20 + ".webp"; open(f"{tmp}/public/pictures/{pic}", "wb").write(b"RIFFpic"); open(f"{tmp}/secret.webp", "wb").write(b"x")
     def get(path, **h):
         try: r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/{path}", headers={"Origin": O, **h}), timeout=10); return r.status, r.read(), r.headers
         except urllib.error.HTTPError as e: return e.code, e.read(), e.headers
